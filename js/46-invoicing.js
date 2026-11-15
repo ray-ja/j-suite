@@ -15,7 +15,7 @@ function invItems(q) {
 }
 function invRowsHTML(q) {
   return invItems(q).map(it =>
-    `<tr><td>${esc(it.name || "Item")}</td><td style="text-align:center">${it.qty || 1}</td><td style="text-align:right">${money2((it.price || 0) * (it.qty || 1))}</td></tr>`
+    `<tr><td>${esc(it.name || "Item")}${(it.qty || 1) > 1 ? `<div style="font-size:12px;color:#888">${money2(it.price || 0)} each</div>` : ""}</td><td style="text-align:center">${it.qty || 1}</td><td style="text-align:right">${money2((it.price || 0) * (it.qty || 1))}</td></tr>`
   ).join("") || `<tr><td colspan="3" style="color:#888">No line items on this quote.</td></tr>`;
 }
 /* The invoice must charge the FINAL price (finalPrice override), not the raw line-item subtotal — A/R collects
@@ -446,7 +446,7 @@ window.openInvoice = function (quoteId) {
 };
 
 function invText(q, cust, biz, no) {
-  const lines = invItems(q).map(it => `  ${it.name}${(it.qty || 1) > 1 ? " ×" + it.qty : ""} — ${money2((it.price || 0) * (it.qty || 1))}`);
+  const lines = invItems(q).map(it => `  ${it.name}${(it.qty || 1) > 1 ? " ×" + it.qty + " @ " + money2(it.price || 0) + " each" : ""} — ${money2((it.price || 0) * (it.qty || 1))}`);
   const matLines = invMaterials(q);
   if (matLines.length) { lines.push("", "  Materials (pass-through, at cost):"); matLines.forEach(m => lines.push("    " + m.desc + " — " + money2(m.amount))); }
   return [
