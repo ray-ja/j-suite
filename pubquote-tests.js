@@ -41,4 +41,5 @@ const mrec = p.pqRecord(mixCfg, r, { name: "Pat Doe", email: "pat@x.com" }, null
 ok("mixed record keeps both colors and the email shows them", mrec.pubPicks.mini === "multi" && p.pqEmail(mixCfg, mrec, "X").html.includes("railings, shrubs and trees multicolor"));
 const kim = p.pqLoad(__dirname, "kim-voyager-lights-e72f");
 ok("Kim's live page still prices one color", kim && !kim.mixColors && p.pqPrice(kim, { on: ["fu"], color: "warm" }, now).colorName === "Warm white");
+ok("Kim's page is closed (declined 11/16) and the closed note has the phone number", p.pqClosed(kim) && !p.pqClosed(cfg) && p.pqClosedPage("X").includes("(252) 207-5985"));
 console.log("\n=========  " + pass + " passed, " + fail + " failed  ========="); process.exit(fail ? 1 : 0);

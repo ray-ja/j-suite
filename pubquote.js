@@ -88,4 +88,12 @@ function pqEmail(cfg, rec, bizName) {
     + "<p>Questions? Call or text (252) 207-5985.</p><p>" + E(bizName || "OBX Holiday Lights") + "</p></div>";
   return { subject, html };
 }
-module.exports = { pqLoad, pqPrice, pqRecord, pqValidBuyer, pqStatus, pqEmail, pqDateLabel, SLUG_RE };
+/* CLOSED PAGES (Ray, 2026-11-16, Kim declined): "closed": true in quote.json turns the page into this note and the
+   deposit endpoint refuses, so a declined customer can't pay. The owner's ?preview browser still sees the page. */
+function pqClosed(cfg) { return !!(cfg && cfg.closed); }
+function pqClosedPage(bizName) {
+  return "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>" + (bizName || "Quote") + "</title>" +
+    "<body style='font-family:system-ui,sans-serif;text-align:center;padding:60px 20px;color:#1a1a1a'><h1 style='font-size:24px'>This quote is no longer available</h1>" +
+    "<p style='color:#555;max-width:34ch;margin:12px auto'>Questions? Call or text (252) 207-5985.</p></body>";
+}
+module.exports = { pqClosed, pqClosedPage, pqLoad, pqPrice, pqRecord, pqValidBuyer, pqStatus, pqEmail, pqDateLabel, SLUG_RE };

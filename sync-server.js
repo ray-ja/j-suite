@@ -5565,6 +5565,7 @@ const server = http.createServer((req, res) => {
     return readBodyUtf8(req, 8192, (body) => {
       let p; try { p = JSON.parse(body); } catch (e) { return J(400, { error: "bad json" }); }
       const cfg = pubq.pqLoad(__dirname, p.slug); if (!cfg) return J(404, { error: "quote not found" });
+      if (pubq.pqClosed(cfg)) return J(410, { error: "This quote is no longer available. Please call or text (252) 207-5985." });
       const buyer = pubq.pqValidBuyer(p.buyer); if (buyer.error) return J(400, { error: buyer.error });
       const store = loadStore(); const slab = store[cfg.org]; if (!slab) return J(404, { error: "quote not found" });
       const ex = (slab.quotes || []).find(x => x && x.id === "q_pub_" + cfg.slug);
@@ -5790,6 +5791,7 @@ const server = http.createServer((req, res) => {
         }
       } catch (e) {}
     }
+    if (!ownerDev) { const ccfg = pubq.pqLoad(__dirname, slug); if (pubq.pqClosed(ccfg)) { res.writeHead(410, head); return res.end(pubq.pqClosedPage("OBX Holiday Lights")); } }
     res.writeHead(200, head);
     return res.end(fs.readFileSync(file));
   }
