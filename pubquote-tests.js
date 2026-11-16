@@ -31,6 +31,7 @@ ok("bad slugs are refused", p.pqLoad(__dirname, "../etc") === null && p.pqLoad(_
 const em = p.pqEmail(cfg, Object.assign({}, rec, { depositPaid: true }), "OBX Holiday Lights");
 ok("confirmation email has the date, total and 'the lights stay ours'", /booked/.test(em.subject) && em.html.includes("The lights stay ours") && em.html.includes("Balance on install day"));
 const real = p.pqLoad(__dirname, "mikey-bay-lights-7c4e");
+ok("Mikey's page is closed with the fully booked note", p.pqClosed(real) && p.pqClosedPage("X", real.closedNote).includes("fully booked for the season"));
 ok("Mikey's page config prices his defaults at $2,269", real && p.pqPrice(real, { on: ["fp"] }, now).total === 2269);
 const mixCfg = Object.assign({}, cfg, { mixColors: true });
 r = p.pqPrice(mixCfg, { on: ["rail"], color: "warm", mini: "multi" }, now);
