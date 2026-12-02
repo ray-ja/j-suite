@@ -4128,6 +4128,7 @@ const server = http.createServer((req, res) => {
 
   // OBX Junk Co. crew app (junk-crew.js): its own tiny shell + crew-scoped API. Never the full store.
   if (req.method === "GET" && ["/junk", "/junk/"].indexOf(req.url.split("?")[0]) >= 0) return JUNK.serveShell(req, res);
+  if (req.method === "GET" && /^\/junk\/app\.(apk|json)$/.test(req.url.split("?")[0])) return JUNK.serveDist(req, res);   // the truck tablet's Android app + its self-update feed (android-dist/)
   if (req.url.split("?")[0].indexOf("/api/junk/") === 0) return JUNK.handle(req, res);
 
   // serve the app itself so any device on the network can load it

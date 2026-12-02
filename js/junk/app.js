@@ -13,7 +13,7 @@ function jkSignIn() {
 }
 
 function jkListHTML() {
-  var d = JK.data, h = '<h1>Today</h1><div class="muted">Signed in as ' + jkEsc(d.me.name) + ' · <a href="#" onclick="jkLogout();return false">Sign out</a> · <a href="#" onclick="jkRefresh();return false">Refresh</a></div><div class="muted small">Location is saved with clock and job actions.</div>';
+  var d = JK.data, h = '<h1>Today</h1><div class="muted">Signed in as ' + jkEsc(d.me.name) + ' · ' + (typeof JKN !== "undefined" && JKN.on ? '<a href="#" onclick="jknSwitch();return false">Not ' + jkEsc(d.me.name) + '? Switch</a>' : '<a href="#" onclick="jkLogout();return false">Sign out</a>') + ' · <a href="#" onclick="jkRefresh();return false">Refresh</a></div><div class="muted small">Location is saved with clock and job actions.</div>';
   if (!d.jobs.length) h += '<div class="card" style="margin-top:12px">No jobs on the schedule today. Ray adds them in j-Suite.</div>';
   d.jobs.forEach(function (j) {
     var s = j.state.status || {}, chip = j.state.pay ? '<span class="chip ok">Paid</span>' : s.done ? '<span class="chip ok">Done</span>' : s.started ? '<span class="chip warn">Working</span>' : s.arrived ? '<span class="chip warn">On site</span>' : (j.date < d.day ? '<span class="chip warn">From ' + jkEsc(j.date) + '</span>' : "");
@@ -31,7 +31,10 @@ function jkClockPill() {
   else { b.className = "pill"; b.textContent = "⏱ Clock in"; }
   b.onclick = function () {
     var out = !!JK.data.clock; if (!confirm(out ? "Clock out now?" : "Clock in now?")) return;
-    jkAct({ act: out ? "clockout" : "clockin", jobId: JK.view === "job" ? JK.jobId : undefined }).then(jkRender, function (e) { JK.msg = e.message; jkRender(); });
+    jkAct({ act: out ? "clockout" : "clockin", jobId: JK.view === "job" ? JK.jobId : undefined }).then(function () {
+      if (typeof JKN !== "undefined" && JKN.on) { jknTracking(); if (out) return jknSwitch(); }   // after a clock-out the tablet asks who's working again
+      jkRender();
+    }, function (e) { JK.msg = e.message; jkRender(); });
   };
 }
 
@@ -52,7 +55,10 @@ function jkHelpSend() {
 
 function jkRender() {
   var v = document.getElementById("view"), hb = document.getElementById("helpbtn");
-  if (!JK.tok) { hb.style.display = "none"; v.innerHTML = jkLoginHTML(); jkClockPill(); return; }
+  if (typeof JKN !== "undefined" && JKN.on) {   // the Android app: pair once, then Who's working? (no passwords)
+    if (!JK.devTok) { hb.style.display = "none"; v.innerHTML = jknPairHTML(); JK.data = null; jkClockPill(); return; }
+    if (!JK.person) { hb.style.display = "none"; v.innerHTML = jknPickHTML(); JK.data = null; jkClockPill(); return; }
+  } else if (!JK.tok) { hb.style.display = "none"; v.innerHTML = jkLoginHTML(); jkClockPill(); return; }
   if (!JK.data) { v.innerHTML = '<p class="muted pad">Loading…</p>' + (JK.msg ? '<p class="err pad">' + jkEsc(JK.msg) + '</p><button class="btn wide" onclick="jkRefresh()">Try again</button>' : ""); return; }
   hb.style.display = ""; hb.onclick = jkHelpOpen;
   var j = JK.view === "job" ? jkJob() : null;
@@ -62,12 +68,13 @@ function jkRender() {
 }
 function jkRefresh() {
   JK.msg = "";
-  return jkLoad().then(jkRender, function (e) {
+  return jkLoad().then(function () { if (typeof JKN !== "undefined" && JKN.on) jknTracking(); jkRender(); }, function (e) {
+    if (typeof JKN !== "undefined" && JKN.on && e.status === 403) { JK.msg = e.message; JKN_CREW = null; if (/pick/i.test(e.message)) return jknSwitch(); JK.devTok = ""; try { window.JunkNative.setDeviceToken(""); } catch (x) {} JK.msg = "This tablet isn't paired any more. Pair it again."; return jkRender(); }
     if (e.status === 401 || e.status === 403) { JK.tok = ""; try { localStorage.removeItem("junk_tok"); } catch (x) {} JK.msg = e.status === 403 ? "This account can't use the crew app. Ask Ray." : "Please sign in again."; }
     else JK.msg = e.message;
     jkRender();
   });
 }
 setInterval(function () { if (JK.data && JK.data.clock) jkClockPill(); }, 60000);
-document.addEventListener("visibilitychange", function () { if (!document.hidden && JK.tok && !JK.draft) jkRefresh(); });
-jkRender(); if (JK.tok) jkRefresh();
+document.addEventListener("visibilitychange", function () { if (!document.hidden && (JK.tok || JK.person) && !JK.draft) jkRefresh(); });
+jkRender(); if (JK.tok || JK.person) jkRefresh();

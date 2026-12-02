@@ -57,7 +57,8 @@ function jkPayHTML(j) {
   if (pay) return h + '<div class="big">' + jkMoney(pay.amount) + '</div><div class="chip ok">Paid by ' + jkEsc(pay.method) + ' · ' + jkTime(pay.ts) + (pay.tip ? " · tip " + jkMoney(pay.tip) + " (yours)" : "") + '</div></div>';
   h += '<div class="muted">Amount due</div><div class="big">' + jkMoney(total) + '</div>';
   if (JK.draft) h += '<div class="chip warn">Save the price first</div>';
-  h += '<a class="btn acc wide" style="margin-top:10px" href="intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.squareup;end">💳 Open Square</a>';
+  if (typeof JKN !== "undefined" && JKN.on) h += '<button class="btn acc wide" style="margin-top:10px" onclick="jknChargeCard(jkJob())">💳 Charge card in Square</button>';   // the app fills in the amount and records it when Square says paid
+  else h += '<a class="btn acc wide" style="margin-top:10px" href="intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.squareup;end">💳 Open Square</a>';
   h += '<div class="muted small" style="margin-top:6px">Charge ' + jkMoney(total) + ' in Square, then record it here. No checks.</div>';
   h += '<label for="jk_amt">Amount paid</label><input id="jk_amt" type="number" inputmode="decimal" step="0.01" value="' + total + '">';
   h += '<label for="jk_tip">Tip (you keep all of it)</label><input id="jk_tip" type="number" inputmode="decimal" step="0.01" placeholder="0">';

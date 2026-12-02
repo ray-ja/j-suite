@@ -9,7 +9,8 @@ function jkTime(ms) { return ms ? new Date(ms).toLocaleTimeString([], { hour: "n
 
 function jkFetch(method, url, body) {
   var h = { "Content-Type": "application/json" };
-  if (JK.tok) h.Authorization = "Bearer " + JK.tok;
+  if (JK.devTok) { h.Authorization = "Device " + JK.devTok; if (JK.person) h["X-Junk-Person"] = JK.person.id; }   // inside the Android app (js/junk/native.js)
+  else if (JK.tok) h.Authorization = "Bearer " + JK.tok;
   return fetch(url, { method: method, headers: h, body: body ? JSON.stringify(body) : undefined, cache: "no-store" })
     .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.error || ("error " + r.status)); e.status = r.status; throw e; } return j; }); }, function () { throw new Error("No signal. Check the hotspot and try again."); });
 }
@@ -25,6 +26,7 @@ function jkLoad() { return jkFetch("GET", "/api/junk/today").then(function (j) {
    denied, no GPS chip (the TB301FU may be Wi-Fi location only) or a timeout all resolve to null. */
 var JK_GEO_ACTS = ["clockin", "clockout", "arrived", "started", "done", "pay"];
 function jkGeo() {
+  if (typeof JKN !== "undefined" && JKN.on) return jknGeo();   // the Android app: GPS + network location from the tablet
   return new Promise(function (ok) {
     if (!navigator.geolocation) return ok(null);
     var done = false, fin = function (v) { if (!done) { done = true; ok(v); } };
@@ -64,7 +66,7 @@ function jkShrink(file) {
   });
 }
 function jkUpload(file) {
-  return jkShrink(file).then(function (dataUrl) { return jkFetch("POST", "/api/upload", { dataUrl: dataUrl }); }).then(function (j) { if (!j.id) throw new Error("Upload failed"); return j.id; });
+  return jkShrink(file).then(function (dataUrl) { return jkFetch("POST", JK.devTok ? "/api/junk/upload" : "/api/upload", { dataUrl: dataUrl }); }).then(function (j) { if (!j.id) throw new Error("Upload failed"); return j.id; });
 }
 /* pick a photo from the camera, upload it, hand back its id */
 function jkPickPhoto() {

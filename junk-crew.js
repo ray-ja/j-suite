@@ -10,6 +10,7 @@
 
    Scope: obx org only, active members only, and only the fields a crew needs (no other customers, money or org data). */
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
+const junkDevice = require("./junk-device.js");
 
 const ORG = "obx";
 const CHECKLIST = [   // /home/rzy/junkrj/crew-photo-checklist.md (drafted by junkrj, Ray reviews)
@@ -60,7 +61,7 @@ function isJunkOnly(store, userId) {
   const a = ((store && store.users) || []).find(u => u && !u.kind && !u.deleted && u.id === userId);
   return !!(a && a.junkOnly === true);
 }
-const JUNK_ONLY_ALLOW = [/^\/api\/junk\//, /^\/api\/upload$/, /^\/junk\/?$/, /^\/login$/, /^\/forgot$/, /^\/reset$/, /^\/health$/, /^\/api\/version$/];
+const JUNK_ONLY_ALLOW = [/^\/api\/junk\//, /^\/junk\/app\.(apk|json)$/, /^\/api\/upload$/, /^\/junk\/?$/, /^\/login$/, /^\/forgot$/, /^\/reset$/, /^\/health$/, /^\/api\/version$/];
 function junkOnlyAllowed(pathname) { return JUNK_ONLY_ALLOW.some(r => r.test(pathname)); }
 
 /* who may use the crew app: an account with an ACTIVE obx membership (or the super-admin owner) */
@@ -76,6 +77,15 @@ function ownerIds(store) {
   const ids = users.filter(u => u && !u.kind && !u.deleted && u.superAdmin).map(u => u.id);
   users.forEach(m => { if (m && m.kind === "membership" && !m.deleted && m.orgId === ORG && m.role === "owner" && m.active !== false && ids.indexOf(m.accountId) < 0) ids.push(m.accountId); });
   return ids;
+}
+/* the "Who's working?" roster for the truck tablet: active obx members (logins AND no-login helpers), never a
+   truck-only login, an archived helper or a deleted account. Names + ids only. */
+function crewRoster(store) {
+  const users = (store && store.users) || [];
+  const ids = new Set(users.filter(m => m && m.kind === "membership" && !m.deleted && m.orgId === ORG && m.active !== false).map(m => m.accountId));
+  return users.filter(u => u && !u.kind && !u.deleted && ids.has(u.id) && u.active !== false && u.archived !== true && u.junkOnly !== true)
+    .map(u => ({ id: u.id, name: String(u.name || u.username || "Crew") }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 function crewIds(store) {
   return ((store && store.users) || []).filter(m => m && m.kind === "membership" && !m.deleted && m.orgId === ORG && m.active !== false).map(m => m.accountId);
@@ -206,7 +216,8 @@ function buildAction(store, acct, p, nowMs, pricing) {
     if (!(amount > 0)) return { error: "amount required" };
     const cashPhoto = String(p.cashPhotoId || "");
     if (method === "cash" && !/^[a-f0-9]{24}\.(jpg|jpeg|png|webp)$/.test(cashPhoto)) return { error: "cash needs a photo of the cash and the app screen" };
-    const after = { method: method, amount: amount, tip: tip, cashPhotoId: method === "cash" ? cashPhoto : "", total: st.total != null ? st.total : null };
+    const sqTx = method === "card" && /^[A-Za-z0-9_-]{1,64}$/.test(String(p.squareTx || "")) ? String(p.squareTx) : "";   // the Android app's Square result
+    const after = { method: method, amount: amount, tip: tip, cashPhotoId: method === "cash" ? cashPhoto : "", total: st.total != null ? st.total : null, squareTx: sqTx };
     log(job.id, null, after);
     post("💳 Paid by " + method + ": " + money(amount) + (tip ? " + " + money(tip) + " tip (crew keeps it)" : "") + (st.total != null && Math.abs(st.total - amount) >= 0.01 ? " · app total was " + money(st.total) : ""), method === "cash" ? [{ id: cashPhoto }] : null);
     const allLogs = logs.concat(recs.crewLog);
@@ -261,11 +272,44 @@ function make(ctx) {
     return pricingCache;
   };
   const J = (res, code, o) => { res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(o)); };
-  function auth(req) {
+  const devices = junkDevice.makeDevices({ root: ctx.root, file: ctx.deviceFile, trackDir: ctx.trackDir, distDir: ctx.distDir });
+  /* two ways in: a person's own login (Bearer <user token>), or the truck tablet's DEVICE token
+     (Authorization: Device <token>) plus the person picked on "Who's working?" (X-Junk-Person). For the device
+     path the person must be on the obx crew roster; they become the actor on everything. needPerson=false is
+     only for the roster call itself. */
+  function deviceTok(req) { const m = /^Device\s+(\S+)$/i.exec(String(req.headers.authorization || "")); return m ? m[1] : ""; }
+  function auth(req, needPerson) {
+    const dtok = deviceTok(req);
+    if (dtok) {
+      const dev = devices.auth(dtok, Date.now()); if (!dev) return null;
+      const store = ctx.loadStore();
+      if (needPerson === false) return { store: store, acct: null, device: dev };
+      const pid = String(req.headers["x-junk-person"] || "");
+      if (!crewRoster(store).some(r => r.id === pid)) return { store: store, acct: null, device: dev, noPerson: true };
+      const acct = ((store.users) || []).find(u => u && !u.kind && u.id === pid);
+      return { store: store, acct: Object.assign({}, acct, { username: acct.name || acct.username }), device: dev };
+    }
     const tok = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
     const uid = ctx.userForToken(tok); if (!uid) return null;
     const store = ctx.loadStore(); const acct = crewAccount(store, uid);
     return acct ? { store: store, acct: acct } : null;
+  }
+  function ownerAuth(req, superOnly) {
+    const tok = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+    const uid = ctx.userForToken(tok); if (!uid) return null;
+    const store = ctx.loadStore();
+    const me = ((store.users) || []).find(u => u && !u.kind && !u.deleted && u.id === uid);
+    if (!me) return null;
+    if (me.superAdmin) return { store: store, acct: me };
+    return (!superOnly && ownerIds(store).indexOf(uid) >= 0) ? { store: store, acct: me } : null;
+  }
+  const pairTries = new Map();   // ip -> [timestamps]; 10 tries per 10 min per address, 40 overall
+  let pairAll = [];
+  function pairLimited(ip, now) {
+    const w = 10 * 60 * 1000, a = (pairTries.get(ip) || []).filter(t => now - t < w);
+    pairAll = pairAll.filter(t => now - t < w);
+    if (a.length >= 10 || pairAll.length >= 40) return true;
+    a.push(now); pairAll.push(now); pairTries.set(ip, a); return false;
   }
   function commit(store, records) {
     const patch = { [ORG]: {} };
@@ -306,13 +350,73 @@ function make(ctx) {
   }
   function handle(req, res) {
     const route = req.url.split("?")[0].slice("/api/junk/".length);
-    const a = auth(req);
-    if (!a) return J(res, 403, { error: "this account can't use the crew app" });
     const now = Date.now();
+    /* --- pairing (no login: the one-time code IS the proof) --- */
+    if (req.method === "POST" && route === "pair") {
+      const ip = String(req.headers["cf-connecting-ip"] || req.headers["x-forwarded-for"] || (req.socket && req.socket.remoteAddress) || "").split(",")[0].trim();
+      if (pairLimited(ip, now)) return J(res, 429, { error: "Too many tries. Wait 10 minutes." });
+      return ctx.readBodyUtf8(req, 4096, (body) => {
+        let p; try { p = JSON.parse(body); } catch (e) { return J(res, 400, { error: "bad json" }); }
+        const r = devices.pair(p && p.code, p && p.name, Date.now());
+        return r.error ? J(res, 400, r) : J(res, 200, Object.assign({ ok: true }, r));
+      });
+    }
+    /* --- owner: pairing codes, the device list, revoke; super-admin: read a day's GPS track --- */
+    if (route === "paircode" || route === "devices" || route === "devices/revoke" || (req.method === "GET" && route === "track")) {
+      const o = ownerAuth(req, route === "track");
+      if (!o) return J(res, 403, { error: route === "track" ? "Ray only" : "owners only" });
+      if (req.method === "POST" && route === "paircode") return J(res, 200, Object.assign({ ok: true }, devices.newCode(o.acct.id, now)));
+      if (req.method === "GET" && route === "devices") return J(res, 200, { ok: true, devices: devices.list() });
+      if (req.method === "GET" && route === "track") {
+        const day = (/[?&]day=(\d{4}-\d{2}-\d{2})/.exec(req.url) || [])[1] || nyDay(now);
+        return J(res, 200, { ok: true, day: day, points: devices.trackRead(day) || [] });
+      }
+      if (req.method === "POST" && route === "devices/revoke") {
+        return ctx.readBodyUtf8(req, 4096, (body) => {
+          let p; try { p = JSON.parse(body); } catch (e) { return J(res, 400, { error: "bad json" }); }
+          return devices.revoke(String((p && p.id) || ""), Date.now()) ? J(res, 200, { ok: true }) : J(res, 404, { error: "no such device" });
+        });
+      }
+      return J(res, 404, { error: "not found" });
+    }
+    /* --- the tablet: who's on the crew (device token only, no person yet) --- */
+    if (req.method === "GET" && route === "crew") {
+      const d = auth(req, false);
+      if (!d || !d.device) return J(res, 403, { error: "this tablet isn't paired" });
+      return J(res, 200, { ok: true, device: { id: d.device.id, name: d.device.name }, crew: crewRoster(d.store) });
+    }
+    const a = auth(req);
+    if (a && a.noPerson) return J(res, 403, { error: "Pick who's working first.", pickPerson: true });
+    if (!a) return J(res, 403, { error: "this account can't use the crew app" });
+    /* --- photo upload for the tablet (a device token isn't a j-Suite login, so the shared /api/upload refuses it) --- */
+    if (req.method === "POST" && route === "upload") {
+      return ctx.readBodyUtf8(req, 14e6, (body) => {
+        let p; try { p = JSON.parse(body); } catch (e) { return J(res, 400, { error: "bad json" }); }
+        const m = /^data:image\/(png|jpe?g|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String((p && p.dataUrl) || ""));
+        if (!m) return J(res, 400, { error: "photo (jpg/png/webp) only" });
+        const buf = Buffer.from(m[2], "base64");
+        if (!buf.length || buf.length > 10e6) return J(res, 413, { error: "photo too big (max 10MB)" });
+        const dir = path.join(ctx.root, "uploads"); try { fs.mkdirSync(dir, { recursive: true }); } catch (e) {}
+        const id = crypto.randomBytes(12).toString("hex") + "." + (m[1] === "jpeg" ? "jpg" : m[1]);
+        try { fs.writeFileSync(path.join(dir, id), buf); } catch (e) { return J(res, 500, { error: "write failed" }); }
+        return J(res, 200, { ok: true, id: id, url: "/uploads/" + id });
+      });
+    }
+    /* --- GPS track batch from the app's foreground service (only while that person is clocked in) --- */
+    if (req.method === "POST" && route === "track") {
+      if (!a.device) return J(res, 403, { error: "the tablet only" });
+      const open = ((a.store[ORG] || {}).timeclock || []).find(t => t && !t.deleted && t.userId === a.acct.id && t.clockIn && !t.clockOut);
+      if (!open) return J(res, 409, { error: "not clocked in", clockedOut: true });
+      return ctx.readBodyUtf8(req, 2e6, (body) => {
+        let p; try { p = JSON.parse(body); } catch (e) { return J(res, 400, { error: "bad json" }); }
+        const r = devices.trackWrite({ deviceId: a.device.id, userId: a.acct.id, entryId: open.id }, p && p.points, Date.now());
+        return r.error ? J(res, r.error === "points required" ? 400 : 507, r) : J(res, 200, Object.assign({ ok: true }, r));
+      });
+    }
     if (req.method === "GET" && route === "today") {
       const slab = a.store[ORG] || {};
       const open = (slab.timeclock || []).find(t => t && !t.deleted && t.userId === a.acct.id && t.clockIn && !t.clockOut);
-      return J(res, 200, { ok: true, me: { id: a.acct.id, name: a.acct.username }, day: nyDay(now), jobs: todayJobs(a.store, now), clock: open ? { id: open.id, clockIn: open.clockIn } : null, pricing: pricing(), checklist: CHECKLIST.map(c => ({ k: c[0], label: c[1] })) });
+      return J(res, 200, { ok: true, me: { id: a.acct.id, name: a.acct.username }, device: a.device ? { id: a.device.id, name: a.device.name } : null, day: nyDay(now), jobs: todayJobs(a.store, now), clock: open ? { id: open.id, clockIn: open.clockIn } : null, pricing: pricing(), checklist: CHECKLIST.map(c => ({ k: c[0], label: c[1] })) });
     }
     if (req.method === "POST" && (route === "act" || route === "help")) {
       return ctx.readBodyUtf8(req, 1e5, (body) => {
@@ -320,6 +424,7 @@ function make(ctx) {
         const store = ctx.loadStore();   // fresh read right before the write
         const built = route === "help" ? buildHelp(store, a.acct, p, now) : buildAction(store, a.acct, p, now, pricing());
         if (built.error) return J(res, 400, { error: built.error });
+        if (a.device) ["crewLog", "timeclock"].forEach(k => (built.records[k] || []).forEach(r => { r.deviceId = a.device.id; }));
         let merged;
         try { merged = commit(store, built.records); } catch (e) { return J(res, 500, { error: "save failed" }); }
         const tids = Array.from(new Set((built.records.messages || []).filter(m => !m.kind).map(m => m.threadId)));
@@ -338,7 +443,7 @@ function make(ctx) {
     }
     return J(res, 404, { error: "not found" });
   }
-  return { handle: handle, serveShell: serveShell, gate: gate };
+  return { handle: handle, serveShell: serveShell, gate: gate, serveDist: devices.serveDist, devices: devices };
 }
 
-module.exports = { make, isJunkOnly, junkOnlyAllowed, cleanGeo, GEO_ACTS, junkPricing, constFrom, nyDay, crewAccount, ownerIds, crewIds, jobState, sumLines, cleanLines, flagCheck, jobView, todayJobs, buildAction, buildHelp, jobPost, stripCrewLogWrites, CHECKLIST, FLAG_WINDOW_MS };
+module.exports = { make, crewRoster, isJunkOnly, junkOnlyAllowed, cleanGeo, GEO_ACTS, junkPricing, constFrom, nyDay, crewAccount, ownerIds, crewIds, jobState, sumLines, cleanLines, flagCheck, jobView, todayJobs, buildAction, buildHelp, jobPost, stripCrewLogWrites, CHECKLIST, FLAG_WINDOW_MS };
