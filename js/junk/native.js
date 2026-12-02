@@ -3,7 +3,9 @@
    Inside the app (Ray, 2026-12-02: no passwords, the truck keys are the security, but always know WHO):
    - the tablet holds one DEVICE token (paired once with a 6-digit code from j-Suite → Team),
    - "Who's working?" is asked when the app opens, after 10+ minutes away, and after every clock-out,
-   - every request names the picked person (X-Junk-Person); the server checks them against the obx crew,
+   - picking a name asks for that person's 4-digit PIN (set the first time; Ray, "Pin"). A right PIN gets a person
+     SESSION (X-Junk-Session) the server takes the actor from, and a TRACK token for the GPS service. Five wrong
+     PINs lock that person on this tablet for 5 minutes. Switching people or clocking out ends the session,
    - location comes from the app (GPS + network), and Square opens with the amount filled in. */
 var JKN = { on: false, cbs: {}, n: 0 };
 try { JKN.on = !!(window.JunkNative && typeof window.JunkNative.getDeviceToken === "function"); } catch (e) {}
@@ -23,16 +25,23 @@ function jknCall(fn, args, timeoutMs) {
 }
 window.jkNativeCb = function (id, json) { var f = JKN.cbs[id]; if (!f) return; var v = null; try { v = JSON.parse(json); } catch (e) {} f(v); };
 /* the app calls this when it comes back after 10+ minutes away: ask who's working again */
-window.jkForcePick = function () { if (!JKN.on) return; JK.person = null; JK.data = null; JK.view = "list"; JK.draft = null; jkRender(); };
+window.jkForcePick = function () { if (!JKN.on) return; jknLock(); JK.data = null; JK.view = "list"; JK.draft = null; jkRender(); };
 
 function jknPerson(p) {
-  JK.person = p || null;
-  try { window.JunkNative.setPerson(p ? JSON.stringify(p) : ""); } catch (e) {}
+  JK.person = p || null;   // {id, name, sess, trk}; the tokens stay in the page, the app only hears id + name
+  try { window.JunkNative.setPerson(p ? JSON.stringify({ id: p.id, name: p.name }) : ""); } catch (e) {}
+}
+/* end the person session on the server (best effort) and forget it here */
+function jknLock() {
+  var p = JK.person; jknPerson(null); JKN_PIN = null;
+  if (p && p.sess && JK.devTok) {
+    try { fetch("/api/junk/lock", { method: "POST", headers: { "Authorization": "Device " + JK.devTok, "X-Junk-Session": p.sess }, cache: "no-store" }).catch(function () {}); } catch (e) {}
+  }
 }
 /* the foreground tracking service runs while the picked person is clocked in (it keeps its own copy of who) */
 function jknTracking() {
   if (!JKN.on || !JK.data || !JK.person) return;
-  try { window.JunkNative.setTracking(JK.data.clock ? "1" : "", JK.person.id); } catch (e) {}
+  try { window.JunkNative.setTracking(JK.data.clock ? "1" : "", JK.person.trk || ""); } catch (e) {}   // the GPS service carries the person's track token, not a bare id
 }
 
 /* ---- screens: pair the tablet, then Who's working? ---- */
@@ -52,7 +61,9 @@ function jknPair() {
   }, function (e) { JK.msg = e.message; jkRender(); });
 }
 var JKN_CREW = null;
+var JKN_PIN = null;   // {p, mode: "enter" | "set" | "confirm", digits, first, err, busy}
 function jknPickHTML() {
+  if (JKN_PIN) return jknPinHTML();
   if (!JKN_CREW) {
     jkFetch("GET", "/api/junk/crew").then(function (j) { JKN_CREW = j.crew || []; jkRender(); }, function (e) {
       if (e.status === 403) { JK.devTok = ""; try { window.JunkNative.setDeviceToken(""); } catch (x) {} JK.msg = "This tablet was unpaired. Pair it again."; }
@@ -61,15 +72,51 @@ function jknPickHTML() {
     });
     return '<h1>Who\'s working?</h1><p class="muted pad">Loading the crew…</p>' + (JK.msg ? '<p class="err pad">' + jkEsc(JK.msg) + '</p>' : "");
   }
-  return '<h1>Who\'s working?</h1><div class="muted">Tap your name. Everything you do is saved under it.</div><div style="display:flex;flex-direction:column;gap:12px;margin-top:14px">' +
+  return '<h1>Who\'s working?</h1><div class="muted">Tap your name, then your PIN. Everything you do is saved under it.</div><div style="display:flex;flex-direction:column;gap:12px;margin-top:14px">' +
     JKN_CREW.map(function (c) { return '<button class="btn wide" style="font-size:24px;padding:22px" onclick="jknPick(\'' + jkEsc(c.id) + '\')">' + jkEsc(c.name) + '</button>'; }).join("") + '</div>' +
     (JK.msg ? '<p class="err">' + jkEsc(JK.msg) + '</p>' : "");
 }
 function jknPick(id) {
   var p = (JKN_CREW || []).filter(function (c) { return c.id === id; })[0]; if (!p) return;
-  jknPerson(p); JK.msg = ""; JKN_CREW = null; jkRefresh();
+  JK.msg = ""; JKN_PIN = { p: p, mode: p.hasPin ? "enter" : "set", digits: "", first: "", err: "" }; jkRender();
 }
-function jknSwitch() { jknPerson(null); JK.data = null; JK.view = "list"; JK.draft = null; JK.msg = ""; jkRender(); }
+/* ---- the PIN pad: big buttons, four dots ---- */
+function jknPinHTML() {
+  var P = JKN_PIN, name = jkEsc(P.p.name);
+  var title = P.mode === "enter" ? "Hi " + name + ", your PIN" : (P.mode === "set" ? "Hi " + name + ", pick a 4-number PIN" : "Type it again to be sure");
+  var sub = P.mode === "set" ? "You'll use it every time you pick your name. Keep it to yourself." : "";
+  var dots = ""; for (var i = 0; i < 4; i++) dots += '<span style="display:inline-block;width:22px;height:22px;margin:0 9px;border-radius:50%;border:3px solid currentColor;' + (i < P.digits.length ? "background:currentColor" : "") + '"></span>';
+  var key = function (k, label) { return '<button class="btn" style="font-size:30px;padding:20px 0;min-height:76px" onclick="jknPinKey(\'' + k + '\')"' + (P.busy ? " disabled" : "") + '>' + (label || k) + '</button>'; };
+  var pad = '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:18px">' +
+    ["1", "2", "3", "4", "5", "6", "7", "8", "9"].map(function (k) { return key(k); }).join("") +
+    '<button class="btn ghost" style="font-size:18px;min-height:76px" onclick="jknPinBack()">Not me</button>' + key("0") + key("del", "⌫") + '</div>';
+  return '<h1>' + title + '</h1>' + (sub ? '<div class="muted">' + sub + '</div>' : "") +
+    '<div style="text-align:center;margin:22px 0 4px">' + dots + '</div>' +
+    (P.err ? '<p class="err" style="text-align:center">' + jkEsc(P.err) + '</p>' : "") + pad;
+}
+function jknPinBack() { JKN_PIN = null; JKN_CREW = null; JK.msg = ""; jkRender(); }
+function jknPinKey(k) {
+  var P = JKN_PIN; if (!P || P.busy) return;
+  if (k === "del") { P.digits = P.digits.slice(0, -1); return jkRender(); }
+  if (P.digits.length >= 4) return;
+  P.digits += k; P.err = "";
+  if (P.digits.length < 4) return jkRender();
+  if (P.mode === "set") { P.first = P.digits; P.digits = ""; P.mode = "confirm"; return jkRender(); }
+  if (P.mode === "confirm" && P.digits !== P.first) { P.mode = "set"; P.first = ""; P.digits = ""; P.err = "Those didn't match. Pick one again."; return jkRender(); }
+  P.busy = true; jkRender();
+  jkFetch("POST", "/api/junk/unlock", { person: P.p.id, pin: P.digits, set: P.mode === "confirm" }).then(function (j) {
+    JKN_PIN = null; JKN_CREW = null;
+    jknPerson({ id: j.person.id, name: j.person.name, sess: j.session, trk: j.track });
+    JK.msg = ""; jkRefresh();
+  }, function (e) {
+    P.busy = false; P.digits = "";
+    if (e.status === 409) { P.mode = "set"; P.first = ""; P.err = "Pick a PIN first."; }
+    else if (e.status === 403) { JKN_PIN = null; JKN_CREW = null; JK.msg = e.message; }
+    else P.err = e.status === 401 ? "Wrong PIN" : e.message;   // 429 reads "Too many tries, wait 5 minutes."
+    jkRender();
+  });
+}
+function jknSwitch() { jknLock(); JK.data = null; JK.view = "list"; JK.draft = null; JK.msg = ""; jkRender(); }
 
 /* ---- location + Square through the app ---- */
 function jknGeo() { return jknCall("getLocation", [], 11000).then(function (g) { return g && g.lat != null ? g : null; }); }
