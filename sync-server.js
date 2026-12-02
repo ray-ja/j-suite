@@ -19,6 +19,7 @@ const http = require("http");
 const https = require("https");
 const plaid = require("./plaid.js");
 const pubq = require("./pubquote.js");
+const junkCrew = require("./junk-crew.js");   // OBX Junk Co. crew app: GET /junk + /api/junk/* (append-only crewLog, never rewrites a job)
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
@@ -296,7 +297,7 @@ const BUILD = String(Date.now());
 const MESSAGING_ON = process.env.MESSAGING_ON === "1" || (function () {
   try { return JSON.parse(fs.readFileSync(path.join(__dirname, "ceo-config.json"), "utf8")).messagingOn === true; } catch (e) { return false; }
 })();
-const COLLECTIONS = ["customers", "quotes", "jobs", "todos", "mktTracker", "docs", "places", "properties", "milestones", "inventory", "changelog", "locks", "timeclock", "income", "expenses", "messages", "resale", "pendingChanges", "knowledge", "disbursements", "escapeRooms", "escapeBookings", "lifeNotes", "lifeTrackers", "lifeLogs", "budgetBooks", "budgetCats", "budgetTx", "budgetMemo", "budgetAccounts", "budgetBudgets", "budgetTax", "budgetBills", "customJobs", "research", "receipts", "recurringPlans", "invoices", "jobExpenses", "jobMaterials", "siteSurveys", "playbookLib", "installments", "shelfItems", "personalEvents", "personalFiles", "studioVideos", "catalogSkus", "shiftNotes", "reminders", "billRates", "workoutLogs", "routineItems", "followUps", "invoiceViews", "payLinks", "buyItems"];
+const COLLECTIONS = ["customers", "quotes", "jobs", "todos", "mktTracker", "docs", "places", "properties", "milestones", "inventory", "changelog", "locks", "timeclock", "income", "expenses", "messages", "resale", "pendingChanges", "knowledge", "disbursements", "escapeRooms", "escapeBookings", "lifeNotes", "lifeTrackers", "lifeLogs", "budgetBooks", "budgetCats", "budgetTx", "budgetMemo", "budgetAccounts", "budgetBudgets", "budgetTax", "budgetBills", "customJobs", "research", "receipts", "recurringPlans", "invoices", "jobExpenses", "jobMaterials", "siteSurveys", "playbookLib", "installments", "shelfItems", "personalEvents", "personalFiles", "studioVideos", "catalogSkus", "shiftNotes", "reminders", "billRates", "workoutLogs", "routineItems", "followUps", "invoiceViews", "payLinks", "buyItems", "crewLog"];
 const BIZES = ["obx", "jam"];
 
 function blankBiz() { return { customers: [], quotes: [], jobs: [], recurringPlans: [] }; }
@@ -4117,11 +4118,16 @@ if (require.main === module) {
   if (_escTimer.unref) _escTimer.unref();
 }
 
+const JUNK = junkCrew.make({ root: __dirname, build: BUILD, loadStore: () => loadStore(), saveStore: (x) => saveStore(x), mergeState: (a, b) => mergeState(a, b), userForToken: (t) => userForToken(t), ceoBuildMessage: (p, s) => ceoBuildMessage(p, s), pushNotify: (s, b, t, u) => pushNotify(s, b, t, u), readBodyUtf8: (r, l, cb) => readBodyUtf8(r, l, cb) });
 const server = http.createServer((req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
   res.setHeader("Access-Control-Allow-Methods", "POST, GET, OPTIONS");
   if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
+
+  // OBX Junk Co. crew app (junk-crew.js): its own tiny shell + crew-scoped API. Never the full store.
+  if (req.method === "GET" && ["/junk", "/junk/"].indexOf(req.url.split("?")[0]) >= 0) return JUNK.serveShell(req, res);
+  if (req.url.split("?")[0].indexOf("/api/junk/") === 0) return JUNK.handle(req, res);
 
   // serve the app itself so any device on the network can load it
   if (req.method === "GET" && ["/", "/index.html", "/app"].indexOf(req.url.split("?")[0]) >= 0) {   // match the PATH (ignore ?query, e.g. /?reset=TOKEN)
@@ -6105,6 +6111,7 @@ const server = http.createServer((req, res) => {
       const afterReg = (me && me.superAdmin) ? afterUsers : sanitizeRegistryWrites(afterUsers, pre, syncUserId);   // a non-admin can never set an org's navOrder/tabs (super-admin bypasses)
       const afterMsg = sanitizeMessageDeletes(afterReg, pre, syncUserId);   // a non-admin can never tombstone another user's message/thread (owner/admin/super-admin may delete any)
       const incomingState = (me && me.superAdmin) ? afterMsg : sanitizeCustomJobWrites(afterMsg, pre, syncUserId);   // WORKSHOP: only owner/admin may write customJobs; finance/broadcast/propose jobs require owner (super-admin bypasses)
+      junkCrew.stripCrewLogWrites(incomingState);   // crewLog is server-written + append-only: no client may create, edit or delete one
       const merged = mergeState(pre, incomingState);
       saveStore(merged);
       const proj = projectForUser(merged, myOrgs, me);   // READ isolation: only the caller's orgs go back. `shared` = this device is on the legacy shared token (no per-user id) → the client shows a non-locking "sign in again to add members" nudge

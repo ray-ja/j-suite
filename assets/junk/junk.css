@@ -1,0 +1,50 @@
+/* OBX Junk Co. crew app — big targets, high contrast, one column (8" tablet in a truck) */
+:root { --ink: #14161a; --paper: #faf8f5; --card: #fff; --line: #e4ded5; --body: #54504a; --orange: #f26a1b; --orange-deep: #d4530a; --ok: #2f7d32; --bad: #b3261e; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 17px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--paper); color: var(--ink); }
+header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; background: var(--ink); }
+.logo { height: 34px; }
+main { max-width: 720px; margin: 0 auto; padding: 12px 12px 110px; }
+.pad { padding: 16px; }
+.muted { color: var(--body); }
+.small { font-size: 14px; }
+h1 { font-size: 24px; margin: 6px 0 10px; text-wrap: balance; }
+h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .06em; color: var(--body); margin: 22px 0 8px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 10px; }
+.job { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.job .t { font-weight: 700; font-size: 19px; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.grow { flex: 1 1 auto; }
+button, .btn { font: inherit; border: 0; border-radius: 10px; min-height: 52px; padding: 10px 16px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.btn { background: var(--ink); color: #fff; }
+.btn.acc { background: var(--orange); color: #fff; font-weight: 700; }
+.btn.ghost { background: transparent; color: var(--ink); border: 2px solid var(--line); }
+.btn.done { background: #e7f2e8; color: var(--ok); border: 2px solid #b9dcbb; }
+.btn.wide { width: 100%; }
+.btn.sm { min-height: 40px; padding: 6px 12px; font-size: 15px; }
+button:focus-visible, .btn:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+.pill { min-height: 40px; background: #2a2d33; color: #fff; font-size: 15px; border-radius: 20px; padding: 6px 14px; }
+.pill.on { background: var(--ok); }
+.chip { display: inline-block; font-size: 13px; padding: 3px 9px; border-radius: 12px; background: #f1ece4; color: var(--body); }
+.chip.ok { background: #e7f2e8; color: var(--ok); }
+.chip.warn { background: #fdeee4; color: var(--orange-deep); }
+.big { font-size: 44px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.line { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.line:last-child { border-bottom: 0; }
+.line .amt { font-variant-numeric: tabular-nums; font-weight: 700; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.check { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.check:last-child { border-bottom: 0; }
+.check .lbl { flex: 1; }
+.thumb { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.notes { white-space: pre-wrap; }
+.logged { font-size: 14px; color: var(--body); background: #f1ece4; border-radius: 10px; padding: 8px 12px; }
+input, textarea { font: inherit; width: 100%; border: 2px solid var(--line); border-radius: 10px; padding: 12px; background: #fff; }
+textarea { min-height: 110px; }
+label { display: block; font-size: 14px; color: var(--body); margin: 10px 0 4px; }
+.help { position: fixed; right: 14px; bottom: 14px; background: var(--orange); color: #fff; font-weight: 700; border-radius: 30px; padding: 12px 20px; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+.sheet { position: fixed; inset: 0; z-index: 10; background: rgba(20,22,26,.55); display: flex; align-items: flex-end; justify-content: center; }
+.sheet[hidden] { display: none; }
+.sheet .in { background: var(--paper); width: 100%; max-width: 720px; border-radius: 16px 16px 0 0; padding: 16px; max-height: 92vh; overflow: auto; }
+.err { color: var(--bad); font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) { .btn { transition: transform .08s; } .btn:active { transform: scale(.98); } }

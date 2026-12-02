@@ -241,7 +241,7 @@ console.log("\n--- data layer: buyItems is a real collection (zero loss) ---");
 const STATE = fs.readFileSync(path.join(__dirname, "js", "02-state.js"), "utf8");
 ok("blank() creates buyItems", /buyItems:\[\]/.test(STATE));
 ok("load() backfills buyItems on every org slab (both backfill blocks)", (STATE.match(/S\[b\]\.buyItems=\[\]/g) || []).length >= 2);
-ok("the server lists buyItems in COLLECTIONS", t.COLLECTIONS ? t.COLLECTIONS.includes("buyItems") : /"payLinks", "buyItems"\]/.test(fs.readFileSync(path.join(__dirname, "sync-server.js"), "utf8")));
+ok("the server lists buyItems in COLLECTIONS", t.COLLECTIONS ? t.COLLECTIONS.includes("buyItems") : /"payLinks", "buyItems"[,\]]/.test(fs.readFileSync(path.join(__dirname, "sync-server.js"), "utf8")));
 const SHELL = fs.readFileSync(path.join(__dirname, "Business App (v1).html"), "utf8");
 ok("the shell loads js/203 before boot", SHELL.indexOf("js/203-buy-list.js") > 0 && SHELL.indexOf("js/203-buy-list.js") < SHELL.indexOf("js/29-boot.js"));
 const ROUT = fs.readFileSync(path.join(__dirname, "js", "03-routing.js"), "utf8");
