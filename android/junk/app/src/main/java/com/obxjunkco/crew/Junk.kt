@@ -9,6 +9,7 @@ import java.net.URL
 object Junk {
     const val SQUARE_PKG = "com.squareup"
     const val MAPS_PKG = "com.google.android.apps.maps"
+    val MAPS_PKGS = listOf(MAPS_PKG, "com.google.android.apps.mapslite", "com.google.android.apps.navlite")
     val BASE: String get() = BuildConfig.BASE_URL.trimEnd('/')
     private const val PREFS = "junk"
 

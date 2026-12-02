@@ -24,11 +24,21 @@ object Kiosk {
     fun dpm(ctx: Context) = ctx.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
     fun isOwner(ctx: Context) = dpm(ctx).isDeviceOwnerApp(ctx.packageName)
 
+    /** This app, Square, whichever Google Maps flavor is installed (full Maps, or Maps Go + Navigation Go on Go-edition
+     *  tablets), and every camera app that answers the photo intent, since photos break in lock task without one. */
+    fun allowList(ctx: Context): Array<String> {
+        val pk = mutableSetOf(ctx.packageName, Junk.SQUARE_PKG)
+        val pm = ctx.packageManager
+        Junk.MAPS_PKGS.forEach { p -> try { pm.getPackageInfo(p, 0); pk.add(p) } catch (e: Exception) {} }
+        try { pm.queryIntentActivities(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE), 0).forEach { pk.add(it.activityInfo.packageName) } } catch (e: Exception) {}
+        return pk.toTypedArray()
+    }
+
     fun setup(act: Activity) {
         if (!isOwner(act)) return
         val dpm = dpm(act); val admin = admin(act)
         try {
-            dpm.setLockTaskPackages(admin, arrayOf(act.packageName, Junk.SQUARE_PKG, Junk.MAPS_PKG))
+            dpm.setLockTaskPackages(admin, allowList(act))
             if (Build.VERSION.SDK_INT >= 28) {
                 // keep the status bar info + the system's "screen pinned" toasts quiet; no home/recents/notifications
                 dpm.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO)
