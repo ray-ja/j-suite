@@ -9,6 +9,13 @@
    sha256 hashes. They are not user tokens, so /sync and every other API refuse them: they only work on /api/junk/*.
    Revoke from j-Suite → Team → Truck tablet.
 
+   PINs (Ray, 2026-12-02, "Pin"): each person sets a 4-digit PIN the first time they're picked on a tablet. PINs are
+   stored here only, as pbkdf2 hashes with a per-person salt (never in data.json, never synced). A right PIN returns
+   a short-lived PERSON SESSION (jks_, 12 h) for that tablet, plus a TRACK token (jkt_, 16 h) for the GPS service.
+   The server derives the actor from the session, never from a bare person id. Sessions end when the picker asks
+   again (POST /api/junk/lock) and, with the track token, on that person's clock-out. Five wrong PINs lock that
+   person on that tablet for 5 minutes. Owners can reset a PIN from Team -> Truck tablet.
+
    GPS track: batches from the app's foreground service while someone is clocked in. Stored OUTSIDE data.json in
    data-tracks/YYYY-MM-DD.jsonl (gitignored, capped per day), never synced. Read back by the super-admin only. */
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
@@ -16,6 +23,10 @@ const fs = require("fs"), path = require("path"), crypto = require("crypto");
 const CODE_TTL_MS = 10 * 60 * 1000;
 const TRACK_DAY_CAP = 20 * 1024 * 1024;   // bytes per day file
 const TRACK_BATCH_MAX = 600;              // points per POST (10 min at 1 Hz worst case)
+const SESSION_TTL_MS = 12 * 3600 * 1000;
+const TRACK_TTL_MS = 16 * 3600 * 1000;
+const PIN_MAX_FAILS = 5, PIN_LOCK_MS = 5 * 60 * 1000;
+const PIN_ITER = 60000;
 const sha = s => crypto.createHash("sha256").update(String(s)).digest("hex");
 
 function nyDay(ms) { return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms)); }
@@ -42,6 +53,8 @@ function makeDevices(opts) {
     if (!mem || typeof mem !== "object") mem = {};
     if (!Array.isArray(mem.devices)) mem.devices = [];
     if (!Array.isArray(mem.codes)) mem.codes = [];
+    if (!mem.pins || typeof mem.pins !== "object" || Array.isArray(mem.pins)) mem.pins = {};
+    if (!Array.isArray(mem.sessions)) mem.sessions = [];
     return mem;
   }
   function save() {
@@ -87,6 +100,70 @@ function makeDevices(opts) {
     dev.revoked = true; dev.revokedAt = nowMs; save(); return true;
   }
 
+  /* ---- PINs + person sessions ---- */
+  const fails = new Map();   // "dev|person" -> {n, until}; per tablet, in memory (a restart clears a lockout)
+  const pinHash = (pin, salt) => crypto.pbkdf2Sync(String(pin), salt, PIN_ITER, 32, "sha256").toString("hex");
+  function hasPin(pid) { return !!load().pins[String(pid)]; }
+  function issue(d, devId, pid, nowMs) {
+    d.sessions = d.sessions.filter(x => x && !x.revoked && x.exp > nowMs);
+    const s = "jks_" + crypto.randomBytes(32).toString("hex"), t = "jkt_" + crypto.randomBytes(32).toString("hex");
+    d.sessions.push({ h: sha(s), kind: "s", dev: devId, pid: pid, exp: nowMs + SESSION_TTL_MS, at: nowMs });
+    d.sessions.push({ h: sha(t), kind: "t", dev: devId, pid: pid, exp: nowMs + TRACK_TTL_MS, at: nowMs });
+    save();
+    return { session: s, track: t, expiresAt: nowMs + SESSION_TTL_MS };
+  }
+  /* set (first time only, setMode) or check a PIN. Returns {session, track, expiresAt} or {error, code}. */
+  function unlock(devId, pid, pin, nowMs, setMode) {
+    pid = String(pid || ""); pin = String(pin == null ? "" : pin);
+    if (!/^\d{4}$/.test(pin)) return { error: "The PIN is 4 numbers.", code: 400 };
+    const d = load(), key = devId + "|" + pid, f = fails.get(key);
+    if (f && f.until > nowMs) return { error: "Too many tries, wait 5 minutes.", code: 429, retryAt: f.until };
+    const rec = d.pins[pid];
+    if (!rec) {
+      if (!setMode) return { error: "Set your PIN first.", code: 409, needSet: true };
+      const salt = crypto.randomBytes(16).toString("hex");
+      d.pins[pid] = { salt: salt, hash: pinHash(pin, salt), setAt: nowMs, setOn: devId };
+      fails.delete(key);
+      return issue(d, devId, pid, nowMs);
+    }
+    const a = Buffer.from(pinHash(pin, rec.salt), "hex"), b = Buffer.from(rec.hash, "hex");
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      const n = ((f && !(f.until && f.until <= nowMs)) ? (f.n || 0) : 0) + 1;   // a lock that has run out starts the count over
+      if (n >= PIN_MAX_FAILS) { fails.set(key, { n: 0, until: nowMs + PIN_LOCK_MS }); return { error: "Too many tries, wait 5 minutes.", code: 429, retryAt: nowMs + PIN_LOCK_MS }; }
+      fails.set(key, { n: n, until: 0 });
+      return { error: "Wrong PIN", code: 401, left: PIN_MAX_FAILS - n };
+    }
+    fails.delete(key);
+    return issue(d, devId, pid, nowMs);
+  }
+  /* a session (kind "s") or track (kind "t") token → the person id, only on the tablet it was issued to */
+  function sessionPerson(tok, devId, nowMs, kind) {
+    const re = kind === "t" ? /^jkt_[a-f0-9]{64}$/ : /^jks_[a-f0-9]{64}$/;
+    if (typeof tok !== "string" || !re.test(tok)) return null;
+    const h = sha(tok), x = load().sessions.find(r => r && r.h === h && r.kind === (kind || "s"));
+    if (!x || x.revoked || x.exp <= nowMs || x.dev !== devId) return null;
+    return x.pid;
+  }
+  function endSession(tok, nowMs) {
+    if (typeof tok !== "string" || !tok) return false;
+    const h = sha(tok), x = load().sessions.find(r => r && r.h === h);
+    if (!x || x.revoked) return false;
+    x.revoked = true; x.revokedAt = nowMs; save(); return true;
+  }
+  /* clock-out: end that person's sessions and track tokens on this tablet */
+  function endPerson(devId, pid, nowMs) {
+    let n = 0; load().sessions.forEach(x => { if (x && !x.revoked && x.dev === devId && x.pid === pid) { x.revoked = true; x.revokedAt = nowMs; n++; } });
+    if (n) save(); return n;
+  }
+  /* owner: clear a PIN (next pick sets a new one) and end that person's sessions everywhere */
+  function resetPin(pid, nowMs) {
+    pid = String(pid || ""); const d = load(), had = !!d.pins[pid];
+    delete d.pins[pid];
+    d.sessions.forEach(x => { if (x && !x.revoked && x.pid === pid) { x.revoked = true; x.revokedAt = nowMs; } });
+    Array.from(fails.keys()).forEach(k => { if (k.split("|")[1] === pid) fails.delete(k); });
+    save(); return had;
+  }
+
   /* append a batch of points to today's file. Returns {saved, dropped} or {error}. */
   function trackWrite(meta, points, nowMs) {
     if (!Array.isArray(points)) return { error: "points required" };
@@ -119,7 +196,7 @@ function makeDevices(opts) {
     });
   }
 
-  return { newCode, pair, auth, list, revoke, trackWrite, trackRead, serveDist, _reset: () => { mem = null; } };
+  return { newCode, pair, auth, list, revoke, hasPin, unlock, sessionPerson, endSession, endPerson, resetPin, trackWrite, trackRead, serveDist, _reset: () => { mem = null; } };
 }
 
-module.exports = { makeDevices, cleanPoint, CODE_TTL_MS, TRACK_DAY_CAP, TRACK_BATCH_MAX };
+module.exports = { makeDevices, cleanPoint, SESSION_TTL_MS, TRACK_TTL_MS, PIN_MAX_FAILS, PIN_LOCK_MS, CODE_TTL_MS, TRACK_DAY_CAP, TRACK_BATCH_MAX };

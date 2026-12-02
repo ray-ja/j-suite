@@ -274,18 +274,21 @@ function make(ctx) {
   const J = (res, code, o) => { res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(o)); };
   const devices = junkDevice.makeDevices({ root: ctx.root, file: ctx.deviceFile, trackDir: ctx.trackDir, distDir: ctx.distDir });
   /* two ways in: a person's own login (Bearer <user token>), or the truck tablet's DEVICE token
-     (Authorization: Device <token>) plus the person picked on "Who's working?" (X-Junk-Person). For the device
-     path the person must be on the obx crew roster; they become the actor on everything. needPerson=false is
-     only for the roster call itself. */
+     (Authorization: Device <token>) plus the PERSON SESSION the tablet got from a right PIN (X-Junk-Session).
+     The actor comes from the session, never from a bare person id; the person must still be on the obx crew
+     roster. needPerson=false is only for the roster/unlock calls. needPerson="track" is the GPS service, which
+     carries the person's TRACK token (jkt_) in X-Junk-Session or X-Junk-Person (the app's track header). */
   function deviceTok(req) { const m = /^Device\s+(\S+)$/i.exec(String(req.headers.authorization || "")); return m ? m[1] : ""; }
   function auth(req, needPerson) {
     const dtok = deviceTok(req);
     if (dtok) {
-      const dev = devices.auth(dtok, Date.now()); if (!dev) return null;
+      const now = Date.now(), dev = devices.auth(dtok, now); if (!dev) return null;
       const store = ctx.loadStore();
       if (needPerson === false) return { store: store, acct: null, device: dev };
-      const pid = String(req.headers["x-junk-person"] || "");
-      if (!crewRoster(store).some(r => r.id === pid)) return { store: store, acct: null, device: dev, noPerson: true };
+      const pid = needPerson === "track"
+        ? devices.sessionPerson(String(req.headers["x-junk-session"] || req.headers["x-junk-person"] || ""), dev.id, now, "t")
+        : devices.sessionPerson(String(req.headers["x-junk-session"] || ""), dev.id, now, "s");
+      if (!pid || !crewRoster(store).some(r => r.id === pid)) return { store: store, acct: null, device: dev, noPerson: true };
       const acct = ((store.users) || []).find(u => u && !u.kind && u.id === pid);
       return { store: store, acct: Object.assign({}, acct, { username: acct.name || acct.username }), device: dev };
     }
@@ -362,11 +365,21 @@ function make(ctx) {
       });
     }
     /* --- owner: pairing codes, the device list, revoke; super-admin: read a day's GPS track --- */
-    if (route === "paircode" || route === "devices" || route === "devices/revoke" || (req.method === "GET" && route === "track")) {
+    if (route === "paircode" || route === "devices" || route === "devices/revoke" || route === "pins" || route === "pins/reset" || (req.method === "GET" && route === "track")) {
       const o = ownerAuth(req, route === "track");
       if (!o) return J(res, 403, { error: route === "track" ? "Ray only" : "owners only" });
       if (req.method === "POST" && route === "paircode") return J(res, 200, Object.assign({ ok: true }, devices.newCode(o.acct.id, now)));
       if (req.method === "GET" && route === "devices") return J(res, 200, { ok: true, devices: devices.list() });
+      if (req.method === "GET" && route === "pins") return J(res, 200, { ok: true, crew: crewRoster(o.store).map(c => ({ id: c.id, name: c.name, hasPin: devices.hasPin(c.id) })) });
+      if (req.method === "POST" && route === "pins/reset") {
+        return ctx.readBodyUtf8(req, 4096, (body) => {
+          let p; try { p = JSON.parse(body); } catch (e) { return J(res, 400, { error: "bad json" }); }
+          const id = String((p && p.id) || "");
+          if (!crewRoster(ctx.loadStore()).some(r => r.id === id)) return J(res, 404, { error: "not on the crew" });
+          devices.resetPin(id, Date.now());
+          return J(res, 200, { ok: true });
+        });
+      }
       if (req.method === "GET" && route === "track") {
         const day = (/[?&]day=(\d{4}-\d{2}-\d{2})/.exec(req.url) || [])[1] || nyDay(now);
         return J(res, 200, { ok: true, day: day, points: devices.trackRead(day) || [] });
@@ -383,9 +396,29 @@ function make(ctx) {
     if (req.method === "GET" && route === "crew") {
       const d = auth(req, false);
       if (!d || !d.device) return J(res, 403, { error: "this tablet isn't paired" });
-      return J(res, 200, { ok: true, device: { id: d.device.id, name: d.device.name }, crew: crewRoster(d.store) });
+      return J(res, 200, { ok: true, device: { id: d.device.id, name: d.device.name }, crew: crewRoster(d.store).map(c => Object.assign({}, c, { hasPin: devices.hasPin(c.id) })) });
     }
-    const a = auth(req);
+    /* --- the tablet: PIN → person session (first time on any tablet: set the PIN) --- */
+    if (req.method === "POST" && route === "unlock") {
+      const d = auth(req, false);
+      if (!d || !d.device) return J(res, 403, { error: "this tablet isn't paired" });
+      return ctx.readBodyUtf8(req, 4096, (body) => {
+        let p; try { p = JSON.parse(body); } catch (e) { return J(res, 400, { error: "bad json" }); }
+        const pid = String((p && p.person) || ""), who = crewRoster(ctx.loadStore()).find(r => r.id === pid);
+        if (!who) return J(res, 404, { error: "Not on the crew." });
+        const r = devices.unlock(d.device.id, pid, p && p.pin, Date.now(), !!(p && p.set));
+        if (r.error) return J(res, r.code || 400, { error: r.error, needSet: !!r.needSet, left: r.left, retryAt: r.retryAt });
+        return J(res, 200, { ok: true, person: who, session: r.session, track: r.track, expiresAt: r.expiresAt });
+      });
+    }
+    /* --- the tablet: "Who's working?" asked again → end this person session --- */
+    if (req.method === "POST" && route === "lock") {
+      const d = auth(req, false);
+      if (!d || !d.device) return J(res, 403, { error: "this tablet isn't paired" });
+      devices.endSession(String(req.headers["x-junk-session"] || ""), Date.now());
+      return J(res, 200, { ok: true });
+    }
+    const a = auth(req, req.method === "POST" && route === "track" ? "track" : true);
     if (a && a.noPerson) return J(res, 403, { error: "Pick who's working first.", pickPerson: true });
     if (!a) return J(res, 403, { error: "this account can't use the crew app" });
     /* --- photo upload for the tablet (a device token isn't a j-Suite login, so the shared /api/upload refuses it) --- */
@@ -427,6 +460,7 @@ function make(ctx) {
         if (a.device) ["crewLog", "timeclock"].forEach(k => (built.records[k] || []).forEach(r => { r.deviceId = a.device.id; }));
         let merged;
         try { merged = commit(store, built.records); } catch (e) { return J(res, 500, { error: "save failed" }); }
+        if (a.device && route === "act" && p.act === "clockout") { try { devices.endPerson(a.device.id, a.acct.id, Date.now()); } catch (e) {} }   // clock-out ends this person's session + GPS on this tablet
         const tids = Array.from(new Set((built.records.messages || []).filter(m => !m.kind).map(m => m.threadId)));
         tids.forEach(t => { try { ctx.pushNotify(merged, ORG, t, a.acct.id).catch(() => {}); } catch (e) {} });
         if (built.flag) {

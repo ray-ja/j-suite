@@ -9,7 +9,7 @@ function jkTime(ms) { return ms ? new Date(ms).toLocaleTimeString([], { hour: "n
 
 function jkFetch(method, url, body) {
   var h = { "Content-Type": "application/json" };
-  if (JK.devTok) { h.Authorization = "Device " + JK.devTok; if (JK.person) h["X-Junk-Person"] = JK.person.id; }   // inside the Android app (js/junk/native.js)
+  if (JK.devTok) { h.Authorization = "Device " + JK.devTok; if (JK.person && JK.person.sess) h["X-Junk-Session"] = JK.person.sess; }   // inside the Android app (js/junk/native.js): the session from the person's PIN
   else if (JK.tok) h.Authorization = "Bearer " + JK.tok;
   return fetch(url, { method: method, headers: h, body: body ? JSON.stringify(body) : undefined, cache: "no-store" })
     .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.error || ("error " + r.status)); e.status = r.status; throw e; } return j; }); }, function () { throw new Error("No signal. Check the hotspot and try again."); });
