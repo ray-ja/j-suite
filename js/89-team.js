@@ -220,9 +220,23 @@ function teamRenderProfile(u) {
   else if (!buttons.length) h += `<div class="muted" style="margin-top:14px">No contact details yet.${teamCanEdit(u.id) ? " Tap Edit to add a phone, email, or photo." : ""}</div>`;
 
   h += `</div>`;
+  if (!me_is(u) && teamCanArchive() && !u.superAdmin) {   // 🚚 TRUCK-ONLY LOGIN (owner-only; server-enforced in junk-crew.js)
+    h += `<div class="card"><label class="row" style="gap:10px;align-items:center;cursor:pointer">
+        <input type="checkbox" ${u.junkOnly === true ? "checked" : ""} onchange="teamSetJunkOnly('${esc(u.id)}',this.checked)" style="width:22px;height:22px">
+        <span><b>Truck tablet only (junk app)</b><br><span class="sub" style="white-space:normal">This login works only in the OBX Junk Co. crew app (/junk). It can't open j-Suite or see anything else.</span></span>
+      </label></div>`;
+  }
   h += (typeof cardProfileSection === "function") ? cardProfileSection(u.id) : "";   // 💳 Cards — self + owner/super-admin editable (js/94)
   view.innerHTML = h;
 }
+window.teamSetJunkOnly = function (id, on) {
+  if (!teamCanArchive()) return;
+  const u = (S.users || []).find(x => x && x.id === id && !x.kind && !x.deleted); if (!u || u.superAdmin) return;
+  u.junkOnly = !!on; u.updatedAt = now(); if (typeof touch === "function") touch(u);
+  if (typeof logChange === "function") logChange("update", "account", id, (on ? "Truck-tablet-only login on for " : "Truck-tablet-only login off for ") + teamDisplayName(u));
+  save(); if (S.sync && S.sync.url && S.sync.token && S.sync.auto && typeof syncNow === "function") syncNow();
+  render();
+};
 
 window.teamOpen = function (id) { window.TEAM_OPEN = id; render(); };
 window.teamBack = function () { window.TEAM_OPEN = null; render(); };

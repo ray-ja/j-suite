@@ -101,7 +101,7 @@ function sanitizeUserWrites(incoming, pre, selfId, verifiedId) {   // selfId = c
     return Object.assign({}, incoming, { users: bootUsers });
   }
   const storedMap = {}; stored.forEach(u => { if (u && u.id) storedMap[u.id] = u; });
-  const SENSITIVE = ["role", "passhash", "active", "logoutAt", "adminPin", "superAdmin", "archived"];   // owner-only fields (superAdmin = platform owner — never settable by a non-owner sync); adminPin is also self-settable; archived = owner-only (a verified owner bypasses this whole fn, so owner archiving still persists — a crew member cannot archive anyone via a crafted sync)
+  const SENSITIVE = ["role", "passhash", "active", "logoutAt", "adminPin", "superAdmin", "archived", "junkOnly"];   // junkOnly = truck-tablet-only login (junk-crew.js): owner-only, never self-cleared   // owner-only fields (superAdmin = platform owner — never settable by a non-owner sync); adminPin is also self-settable; archived = owner-only (a verified owner bypasses this whole fn, so owner archiving still persists — a crew member cannot archive anyone via a crafted sync)
   const safe = [];
   for (const u of incoming.users) {
     if (!u || !u.id) continue;
@@ -4118,12 +4118,13 @@ if (require.main === module) {
   if (_escTimer.unref) _escTimer.unref();
 }
 
-const JUNK = junkCrew.make({ root: __dirname, build: BUILD, loadStore: () => loadStore(), saveStore: (x) => saveStore(x), mergeState: (a, b) => mergeState(a, b), userForToken: (t) => userForToken(t), ceoBuildMessage: (p, s) => ceoBuildMessage(p, s), pushNotify: (s, b, t, u) => pushNotify(s, b, t, u), readBodyUtf8: (r, l, cb) => readBodyUtf8(r, l, cb) });
+const JUNK = junkCrew.make({ root: __dirname, dataFile: FILE, build: BUILD, loadStore: () => loadStore(), saveStore: (x) => saveStore(x), mergeState: (a, b) => mergeState(a, b), userForToken: (t) => userForToken(t), ceoBuildMessage: (p, s) => ceoBuildMessage(p, s), pushNotify: (s, b, t, u) => pushNotify(s, b, t, u), readBodyUtf8: (r, l, cb) => readBodyUtf8(r, l, cb) });
 const server = http.createServer((req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
   res.setHeader("Access-Control-Allow-Methods", "POST, GET, OPTIONS");
   if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
+  if (JUNK.gate(req, res)) return;   // truck-only logins (junkOnly) may use ONLY the crew app — refused here everywhere else
 
   // OBX Junk Co. crew app (junk-crew.js): its own tiny shell + crew-scoped API. Never the full store.
   if (req.method === "GET" && ["/junk", "/junk/"].indexOf(req.url.split("?")[0]) >= 0) return JUNK.serveShell(req, res);
@@ -5908,7 +5909,7 @@ const server = http.createServer((req, res) => {
       if (maybeUpgradeHash(store, u.id, p.password)) { try { saveStore(store); } catch (e) {} }   // legacy hash -> scrypt on successful login
       res.writeHead(200, { "Content-Type": "application/json" });
       let outTok = TOKEN; try { const t = issueUserToken(u.id, req.headers["user-agent"] || ""); if (t) outTok = t; } catch (e) {}   // per-user token; fall back to the shared token on any error so login never breaks
-      res.end(JSON.stringify({ ok: true, token: outTok, user: { id: u.id, username: u.username, settings: u.settings || null } }));
+      res.end(JSON.stringify({ ok: true, token: outTok, user: { id: u.id, username: u.username, settings: u.settings || null, junkOnly: u.junkOnly === true } }));
     });
     return;
   }
@@ -5979,6 +5980,7 @@ const server = http.createServer((req, res) => {
       const puid = tokRec && tokRec.userId;
       if (!puid) { res.writeHead(401, { "Content-Type": "application/json" }); return res.end('{"error":"sign in again to add members","relogin":true}'); }
       const store = loadStore();
+      if (junkCrew.isJunkOnly(store, puid)) { res.writeHead(403, { "Content-Type": "application/json" }); return res.end('{"error":"truck-only login","junkOnly":true}'); }
       const meRaw = (store.users || []).find(u => u && u.id === puid);
       if (meRaw && meRaw.logoutAt && (+tokRec.issued || 0) < meRaw.logoutAt) { res.writeHead(401, { "Content-Type": "application/json" }); return res.end('{"error":"session ended — sign in again","relogin":true}'); }   // "log out everywhere"
       const me = accountById(store, puid);
@@ -6042,6 +6044,7 @@ const server = http.createServer((req, res) => {
       const puid = tokRec && tokRec.userId;
       if (!puid) { res.writeHead(401, { "Content-Type": "application/json" }); return res.end('{"error":"sign in again to add helpers","relogin":true}'); }
       const store = loadStore();
+      if (junkCrew.isJunkOnly(store, puid)) { res.writeHead(403, { "Content-Type": "application/json" }); return res.end('{"error":"truck-only login","junkOnly":true}'); }
       const meRaw = (store.users || []).find(u => u && u.id === puid);
       if (meRaw && meRaw.logoutAt && (+tokRec.issued || 0) < meRaw.logoutAt) { res.writeHead(401, { "Content-Type": "application/json" }); return res.end('{"error":"session ended — sign in again","relogin":true}'); }
       const superA = !!(meRaw && meRaw.superAdmin);
@@ -6079,7 +6082,7 @@ const server = http.createServer((req, res) => {
       if (!u) { res.writeHead(403, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ error: "no account mapped to this email", email: claims.email })); }
       let outTok = TOKEN; try { const t = issueUserToken(u.id, "access:" + claims.email); if (t) outTok = t; } catch (e) {}
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ok: true, token: outTok, user: { id: u.id, username: u.username, settings: u.settings || null }, email: claims.email, via: "access" }));
+      res.end(JSON.stringify({ ok: true, token: outTok, user: { id: u.id, username: u.username, settings: u.settings || null, junkOnly: u.junkOnly === true }, email: claims.email, via: "access" }));
     })();
     return;
   }
@@ -6104,6 +6107,7 @@ const server = http.createServer((req, res) => {
       // org (not the legacy BIZES pair) or a message in a newer org reads as "already seen" and never pushes.
       const hadMsg = {}; orgIdsOf(pre).forEach(b => { hadMsg[b] = new Set((((pre[b] || {}).messages) || []).map(m => m && m.id)); });
       const me = puid ? accountById(pre, puid) : null;
+      if (me && me.junkOnly === true) { res.writeHead(403, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ error: "This login is for the truck tablet. Open /junk.", junkOnly: true })); }   // truck-only login: never syncs the store
       const myOrgs = me ? orgsForUser(pre, me) : ["obx", "jam"].filter(o => pre[o]);   // ISOLATION: identified user → their member orgs; legacy shared token → original orgs only (new orgs stay isolated from it)
       const verifiedOwner = !!(me && me.role === "owner");   // Phase 4: only a verified-owner per-user token may write accounts/roles/passwords
       const scoped = (me && me.superAdmin) ? (payload.state || {}) : scopedIncoming(payload.state || {}, myOrgs);   // WRITE isolation: a SUPER-ADMIN may write ANY org (incl. creating a brand-new one — its slab must persist); everyone else is scoped to their member orgs

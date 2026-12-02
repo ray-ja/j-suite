@@ -8,7 +8,7 @@ function jkJobHTML(j) {
   var st = j.state, s = st.status || {}, h = "";
   h += '<button class="btn ghost sm" onclick="jkGo(\'list\')">← All jobs</button>';
   h += '<h1>' + jkEsc(j.customer || j.title) + '</h1><div class="muted">' + jkEsc(j.title) + (j.time ? " · " + jkEsc(j.time) : "") + '</div>';
-  h += '<div class="logged" style="margin-top:10px">Everything you tap here is saved with your name and the time. It covers you if a customer says otherwise.</div>';
+  h += '<div class="logged" style="margin-top:10px">Everything you tap here is saved with your name and the time. It covers you if a customer says otherwise.<br>Location is saved with clock and job actions.</div>';
   // get there
   h += '<h2>Get there</h2><div class="card"><div style="font-weight:700">' + jkEsc(j.address || "No address on the job") + '</div><div class="row" style="margin-top:10px">';
   if (j.address) h += '<a class="btn acc grow" href="https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(j.address) + '" target="_blank" rel="noopener">🧭 Navigate</a>';

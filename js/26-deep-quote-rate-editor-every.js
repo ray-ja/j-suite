@@ -290,6 +290,7 @@ async function syncRun(mode){
       body:JSON.stringify({token:S.sync.token,userId:((typeof curUser==="function"&&curUser())?curUser().id:undefined),since:_since,state:_pushState})});
     if(_syncTO){clearTimeout(_syncTO);_syncTO=null;}
     if(res.status===401){window.AUTH_401=true;S.sync.token="";save();_syncInflight=false;setSyncState("offline");syMsg("Not authorized — sign in again.");render();return;}
+    if(res.status===403&&typeof junkOnlySet==="function"){var _jo={};try{_jo=await res.clone().json();}catch(e){}if(_jo&&_jo.junkOnly){junkOnlySet(true);_syncInflight=false;setSyncState("offline");render();return;}}   // truck-tablet login (js/204)
     if(!res.ok)throw new Error("HTTP "+res.status);
     const data=await res.json();
     if(!data||!data.state||typeof data.state!=="object")throw new Error("bad response");

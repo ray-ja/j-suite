@@ -13,7 +13,7 @@ function jkSignIn() {
 }
 
 function jkListHTML() {
-  var d = JK.data, h = '<h1>Today</h1><div class="muted">Signed in as ' + jkEsc(d.me.name) + ' · <a href="#" onclick="jkLogout();return false">Sign out</a> · <a href="#" onclick="jkRefresh();return false">Refresh</a></div>';
+  var d = JK.data, h = '<h1>Today</h1><div class="muted">Signed in as ' + jkEsc(d.me.name) + ' · <a href="#" onclick="jkLogout();return false">Sign out</a> · <a href="#" onclick="jkRefresh();return false">Refresh</a></div><div class="muted small">Location is saved with clock and job actions.</div>';
   if (!d.jobs.length) h += '<div class="card" style="margin-top:12px">No jobs on the schedule today. Ray adds them in j-Suite.</div>';
   d.jobs.forEach(function (j) {
     var s = j.state.status || {}, chip = j.state.pay ? '<span class="chip ok">Paid</span>' : s.done ? '<span class="chip ok">Done</span>' : s.started ? '<span class="chip warn">Working</span>' : s.arrived ? '<span class="chip warn">On site</span>' : (j.date < d.day ? '<span class="chip warn">From ' + jkEsc(j.date) + '</span>' : "");

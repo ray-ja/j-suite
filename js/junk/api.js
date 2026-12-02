@@ -21,7 +21,26 @@ function jkLogin(user, pass) {
 }
 function jkLogout() { JK.tok = ""; JK.data = null; try { localStorage.removeItem("junk_tok"); } catch (e) {} jkRender(); }
 function jkLoad() { return jkFetch("GET", "/api/junk/today").then(function (j) { JK.data = j; JK.me = j.me; return j; }); }
+/* GPS stamp for clock, status and payment actions: one-shot, high accuracy, 10 s cap. Never blocks the action:
+   denied, no GPS chip (the TB301FU may be Wi-Fi location only) or a timeout all resolve to null. */
+var JK_GEO_ACTS = ["clockin", "clockout", "arrived", "started", "done", "pay"];
+function jkGeo() {
+  return new Promise(function (ok) {
+    if (!navigator.geolocation) return ok(null);
+    var done = false, fin = function (v) { if (!done) { done = true; ok(v); } };
+    setTimeout(function () { fin(null); }, 11000);
+    try {
+      navigator.geolocation.getCurrentPosition(function (p) {
+        fin({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, at: p.timestamp || Date.now() });
+      }, function () { fin(null); }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+    } catch (e) { fin(null); }
+  });
+}
 function jkAct(body) {
+  if (JK_GEO_ACTS.indexOf(body.act) >= 0 && !body.geo) return jkGeo().then(function (g) { if (g) body.geo = g; return jkAct2(body); });
+  return jkAct2(body);
+}
+function jkAct2(body) {
   return jkFetch("POST", "/api/junk/act", body).then(function (j) {
     if (j.job && JK.data) JK.data.jobs = JK.data.jobs.map(function (x) { return x.id === j.job.id ? j.job : x; });
     if ("clock" in j && JK.data) JK.data.clock = j.clock;

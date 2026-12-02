@@ -52,6 +52,17 @@ function junkPricing(src) {
 function nyDay(ms) { return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms)); }
 function money(n) { return "$" + (Math.round((+n || 0) * 100) / 100).toFixed(2).replace(/\.00$/, ""); }
 
+/* TRUCK-ONLY LOGINS (Ray, 2026-12-02): an account with `junkOnly: true` (e.g. "Chase - truck") may use ONLY the
+   crew app. The server refuses its token everywhere else (403 {junkOnly:true}): /sync, every other /api/* route,
+   /invite, /helper. The flag is owner-only to set or clear (sanitizeUserWrites treats it as SENSITIVE), and a
+   junkOnly account can't reach /sync anyway, so it can never clear its own flag. */
+function isJunkOnly(store, userId) {
+  const a = ((store && store.users) || []).find(u => u && !u.kind && !u.deleted && u.id === userId);
+  return !!(a && a.junkOnly === true);
+}
+const JUNK_ONLY_ALLOW = [/^\/api\/junk\//, /^\/api\/upload$/, /^\/junk\/?$/, /^\/login$/, /^\/forgot$/, /^\/reset$/, /^\/health$/, /^\/api\/version$/];
+function junkOnlyAllowed(pathname) { return JUNK_ONLY_ALLOW.some(r => r.test(pathname)); }
+
 /* who may use the crew app: an account with an ACTIVE obx membership (or the super-admin owner) */
 function crewAccount(store, userId) {
   const users = (store && store.users) || [];
@@ -81,6 +92,16 @@ function jobState(logs, jobId) {
     else if (l.act === "pay") st.pay = Object.assign({ ts: l.ts, by: l.userName }, a);
   });
   return st;
+}
+/* GPS stamp sent by the tablet with clock/status/payment actions: {lat, lng, acc, at}. Optional: an action never
+   fails for a missing or bad location (the TB301FU may have no GPS chip; Wi-Fi-grade accuracy is recorded as given). */
+const GEO_ACTS = ["clockin", "clockout", "arrived", "started", "done", "pay"];
+function cleanGeo(g) {
+  if (!g || typeof g !== "object") return null;
+  const lat = +g.lat, lng = +g.lng;
+  if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return null;
+  const acc = isFinite(+g.acc) && +g.acc >= 0 ? Math.round(+g.acc) : null, at = isFinite(+g.at) && +g.at > 0 ? Math.round(+g.at) : null;
+  return { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, acc: acc, at: at };
 }
 function sumLines(lines) { return Math.round((lines || []).reduce((s, x) => s + (+x.amt || 0) * Math.max(1, Math.round(+x.qty || 1)), 0) * 100) / 100; }
 function cleanLines(lines) {
@@ -131,19 +152,20 @@ function buildAction(store, acct, p, nowMs, pricing) {
   const uname = acct.username || "Crew";
   const logs = slab.crewLog || [];
   const recs = { crewLog: [], messages: [], timeclock: [] };
-  const log = (jobId, before, after, note) => { const r = { id: "cl_" + nowMs.toString(36) + crypto.randomBytes(4).toString("hex"), jobId: jobId || "", userId: acct.id, userName: uname, act: act, ts: nowMs, before: before || null, after: after || null, note: note || "", deleted: false, updatedAt: nowMs }; recs.crewLog.push(r); return r; };
+  const geo = GEO_ACTS.indexOf(act) >= 0 ? cleanGeo(p.geo) : null;
+  const log = (jobId, before, after, note) => { const r = { id: "cl_" + nowMs.toString(36) + crypto.randomBytes(4).toString("hex"), jobId: jobId || "", userId: acct.id, userName: uname, act: act, ts: nowMs, before: before || null, after: after || null, note: note || "", geo: geo, deleted: false, updatedAt: nowMs }; recs.crewLog.push(r); return r; };
 
   if (act === "clockin" || act === "clockout") {
     const open = (slab.timeclock || []).find(t => t && !t.deleted && t.userId === acct.id && t.clockIn && !t.clockOut);
     if (act === "clockin") {
       if (open) return { error: "already clocked in" };
       const jobId = p.jobId && (slab.jobs || []).some(j => j && j.id === p.jobId && !j.deleted) ? p.jobId : null;
-      const e = { id: "tc_junk_" + nowMs.toString(36) + crypto.randomBytes(3).toString("hex"), jobId: jobId, userId: acct.id, userName: uname, clockIn: nowMs, clockOut: null, inLoc: null, outLoc: null, pings: [], stops: [], computedMiles: 0, miles: null, milesConfirmed: false, milesSource: null, odoStart: null, odoEnd: null, riderRole: "none", trailerId: null, rodeWith: null, vehicleId: null, vehicle: "", vehicleOwnerId: null, invVehicleId: null, rate: 0.725, by: acct.id, source: "junk-app", updatedAt: nowMs };
+      const e = { id: "tc_junk_" + nowMs.toString(36) + crypto.randomBytes(3).toString("hex"), jobId: jobId, userId: acct.id, userName: uname, clockIn: nowMs, clockOut: null, inLoc: geo ? { lat: geo.lat, lng: geo.lng, acc: geo.acc } : null, outLoc: null, pings: [], stops: [], computedMiles: 0, miles: null, milesConfirmed: false, milesSource: null, odoStart: null, odoEnd: null, riderRole: "none", trailerId: null, rodeWith: null, vehicleId: null, vehicle: "", vehicleOwnerId: null, invVehicleId: null, rate: 0.725, by: acct.id, source: "junk-app", updatedAt: nowMs };
       recs.timeclock.push(e); log(jobId, null, { entryId: e.id });
       return { records: recs, result: { clock: { id: e.id, clockIn: nowMs } } };
     }
     if (!open) return { error: "not clocked in" };
-    const e = Object.assign({}, open, { clockOut: nowMs, updatedAt: nowMs, editedBy: acct.id, editedAt: nowMs });
+    const e = Object.assign({}, open, { clockOut: nowMs, updatedAt: nowMs, editedBy: acct.id, editedAt: nowMs }, geo ? { outLoc: { lat: geo.lat, lng: geo.lng, acc: geo.acc } } : {});
     recs.timeclock.push(e); log(open.jobId, { clockIn: open.clockIn }, { clockOut: nowMs });
     return { records: recs, result: { clock: null } };
   }
@@ -252,6 +274,29 @@ function make(ctx) {
     ctx.saveStore(merged);
     return merged;
   }
+  /* the truck-only gate, run first for every request. Returns true when it has refused the request. Cheap: only
+     looks anything up when a token is present AND the path is outside the crew app; the junkOnly id set is
+     cached until data.json changes. */
+  let joCache = { mtime: -1, ids: new Set() };
+  function junkOnlyIds() {
+    let mt = 0; try { mt = fs.statSync(ctx.dataFile).mtimeMs; } catch (e) { mt = -2; }
+    if (mt !== joCache.mtime || mt === -2) {
+      const st = ctx.loadStore();
+      joCache = { mtime: mt, ids: new Set(((st && st.users) || []).filter(u => u && !u.kind && !u.deleted && u.junkOnly === true).map(u => u.id)) };
+    }
+    return joCache.ids;
+  }
+  function gate(req, res) {
+    const pathname = req.url.split("?")[0];
+    if (junkOnlyAllowed(pathname)) return false;
+    let tok = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+    if (!tok) { const m = /[?&]token=([^&]+)/.exec(req.url); if (m) { try { tok = decodeURIComponent(m[1]); } catch (e) { tok = m[1]; } } }
+    if (!tok) return false;
+    const uid = ctx.userForToken(tok); if (!uid) return false;
+    if (!junkOnlyIds().has(uid)) return false;
+    J(res, 403, { error: "This login is for the truck tablet. Open /junk.", junkOnly: true });
+    return true;
+  }
   function serveShell(req, res) {
     fs.readFile(path.join(ctx.root, "junk.html"), (err, buf) => {
       if (err) { res.writeHead(404); return res.end("junk.html missing"); }
@@ -293,7 +338,7 @@ function make(ctx) {
     }
     return J(res, 404, { error: "not found" });
   }
-  return { handle: handle, serveShell: serveShell };
+  return { handle: handle, serveShell: serveShell, gate: gate };
 }
 
-module.exports = { make, junkPricing, constFrom, nyDay, crewAccount, ownerIds, crewIds, jobState, sumLines, cleanLines, flagCheck, jobView, todayJobs, buildAction, buildHelp, jobPost, stripCrewLogWrites, CHECKLIST, FLAG_WINDOW_MS };
+module.exports = { make, isJunkOnly, junkOnlyAllowed, cleanGeo, GEO_ACTS, junkPricing, constFrom, nyDay, crewAccount, ownerIds, crewIds, jobState, sumLines, cleanLines, flagCheck, jobView, todayJobs, buildAction, buildHelp, jobPost, stripCrewLogWrites, CHECKLIST, FLAG_WINDOW_MS };
