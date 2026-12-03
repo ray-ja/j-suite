@@ -10,4 +10,6 @@ eq(keys(Q.quickAddPick(Q.QUICK_ADD_ROWS, all, name => name !== "capQuickCapture"
 eq(keys(Q.quickAddPick(Q.QUICK_ADD_ROWS, all, name => name !== "capQuickCapture")), ["customer", "lead", "quote", "job", "todo", "receipt", "expense", "clockin", "file"], "the alt function keeps the receipt row alive");
 eq(Q.quickAddPick(null, all, all), [], "no rows → empty");
 eq(keys(Q.quickAddPick(Q.QUICK_ADD_ROWS, undefined, all)).length, 9, "no visibility check → everything");
+eq(keys(Q.quickAddPick(Q.QUICK_ADD_ROWS, all, all, "obx")), ["customer", "lead", "quote", "yard", "job", "todo", "receipt", "expense", "clockin", "file"], "obx org gets the Yard quote row");
+eq(keys(Q.quickAddPick(Q.QUICK_ADD_ROWS, all, all, "jam")).indexOf("yard"), -1, "other orgs never see Yard quote");
 console.log("=========  " + (n - f) + " passed, " + f + " failed  ========="); process.exit(f ? 1 : 0);

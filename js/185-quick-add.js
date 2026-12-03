@@ -12,6 +12,7 @@ const QUICK_ADD_ROWS = [
   { key: "customer", tab: "accounts",  icon: "👤", label: "Customer",  fn: "openCustomer" },
   { key: "lead",     tab: "leads",     icon: "📞", label: "Lead / call", fn: "openGuidedCall" },
   { key: "quote",    tab: "quotes",    icon: "🧾", label: "Quote",     fn: "openQuote" },
+  { key: "yard",     tab: "quotes",    icon: "🍂", label: "Yard quote", fn: "openYardQuote", biz: "obx" },   // js/206 on-site yard pricer (OBX only)
   { key: "job",      tab: "schedule",  icon: "🔨", label: "Job",       fn: "openJob" },
   { key: "todo",     tab: "todo",      icon: "✅", label: "To-do",     fn: "openTodo" },
   { key: "receipt",  tab: "receipts",  icon: "📸", label: "Receipt",   fn: "capQuickCapture", alt: "rcptPickFiles" },
@@ -21,8 +22,8 @@ const QUICK_ADD_ROWS = [
 ];
 /* which universal rows to show: the tab must be visible to this user in this org, and the function must exist.
    `has(name)` and `see(tab)` are injected so the picker stays pure. */
-function quickAddPick(rows, see, has) {
-  return (rows || []).filter(r => r && (typeof see !== "function" || see(r.tab)) && (has(r.fn) || (r.alt && has(r.alt))));
+function quickAddPick(rows, see, has, biz) {   // biz: a row with r.biz shows only in that org
+  return (rows || []).filter(r => r && (!r.biz || r.biz === biz) && (typeof see !== "function" || see(r.tab)) && (has(r.fn) || (r.alt && has(r.alt))));
 }
 if (typeof window !== "undefined") {
   const has = name => typeof window[name] === "function";
@@ -52,7 +53,7 @@ if (typeof window !== "undefined") {
         h += `<div class="pmhead">On this screen</div><div class="pmgrid"><button class="pmbtn" onclick="closeModal();(fabAction(TAB)||function(){})()"><span class="ic">${E(m.i || "➕")}</span><span>Add to ${E(m.l || TAB)}</span></button></div>`;
       }
     } catch (e) {}
-    const rows = quickAddPick(QUICK_ADD_ROWS, see, has);
+    const rows = quickAddPick(QUICK_ADD_ROWS, see, has, (typeof S !== "undefined" && S) ? S.biz : "");
     const clocked = (typeof tcMyOpen === "function") ? !!tcMyOpen() : false;
     h += `<div class="pmhead">New</div><div class="pmgrid">` + rows.map(r => {
       const label = (r.key === "clockin" && clocked) ? "On the clock" : r.label;
