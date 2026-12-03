@@ -373,9 +373,13 @@ function call(method, url, tok, body) {
   ok("inside the app: device token loaded, no remembered person, no password token", sbB.JKN.on === true && sbB.JK.devTok === "jkd_abc" && sbB.JK.person === null && sbB.JK.tok === "");
   const gN = await vm.runInNewContext("jknGeo()", sbB);
   ok("location comes back through the app's callback", gN && gN.lat === 36.1 && gN.acc === 20);
-  sbB.JK.data = { clock: { id: "tc1" } }; vm.runInNewContext('jknPerson({id:"pierce",name:"Pierce",sess:"jks_s",trk:"jkt_t"}); jknTracking();', sbB);
-  ok("clocked in → the app's tracking service gets the person's GPS track token (not a bare id)", calls.some(c => c[0] === "track" && c[1] === "1" && c[2] === "jkt_t"));
+  sbB.JK.data = { clock: { id: "tc1" }, truck: { on: [{ id: "pierce", name: "Pierce" }] } }; vm.runInNewContext('jknPerson({id:"pierce",name:"Pierce",sess:"jks_s",trk:"jkt_t"}); jknTracking();', sbB);
+  ok("someone on the truck's clock → the app's tracking service is on (with the picked person's track token, not a bare id)", calls.some(c => c[0] === "track" && c[1] === "1" && c[2] === "jkt_t"));
   ok("the app itself only hears the person's id + name, never their tokens", calls.filter(c => c[0] === "person").every(c => !/jks_|jkt_/.test(c[1])) && calls.some(c => c[0] === "person" && /"pierce"/.test(c[1])));
+  calls.length = 0; sbB.JK.data = { clock: null, truck: { on: [{ id: "pierce", name: "Pierce" }] } }; vm.runInNewContext('jknPerson({id:"chase",name:"Chase",sess:"jks_c",trk:"jkt_c"}); jknTracking();', sbB);
+  ok("handoff: the picked person isn't clocked in but someone else is → tracking stays on", calls.filter(c => c[0] === "track").pop()[1] === "1");
+  calls.length = 0; sbB.JK.data = { clock: null, truck: { on: [] } }; vm.runInNewContext("jknTracking();", sbB);
+  ok("nobody on the truck's clock → tracking off", calls.filter(c => c[0] === "track").pop()[1] === "");
   vm.runInNewContext('JKN_CREW=[{id:"pierce",name:"Pierce",hasPin:true},{id:"chase",name:"Chase",hasPin:false}]; jkRender=function(){}; jknPick("chase");', sbB);
   ok("picking someone with no PIN opens 'pick a PIN'; with a PIN opens the PIN pad", vm.runInNewContext("JKN_PIN.mode", sbB) === "set" && (vm.runInNewContext('jknPick("pierce"); JKN_PIN.mode', sbB) === "enter"));
   vm.runInNewContext('jknPick("chase"); "1234".split("").forEach(jknPinKey); "1235".split("").forEach(jknPinKey);', sbB);
