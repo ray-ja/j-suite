@@ -8,7 +8,7 @@ function jkJobHTML(j) {
   var st = j.state, s = st.status || {}, h = "";
   h += '<button class="btn ghost sm" onclick="jkGo(\'list\')">← All jobs</button>';
   h += '<h1>' + jkEsc(j.customer || j.title) + '</h1><div class="muted">' + jkEsc(j.title) + (j.time ? " · " + jkEsc(j.time) : "") + '</div>';
-  h += '<div class="logged" style="margin-top:10px">Everything you tap here is saved with your name and the time. It covers you if a customer says otherwise.<br>Location is saved with clock and job actions.</div>';
+  h += '<div class="logged" style="margin-top:10px">Everything you tap here is saved with your name and the time. It covers you if a customer says otherwise.<br>' + jkLocNote() + '</div>';
   // get there
   h += '<h2>Get there</h2><div class="card"><div style="font-weight:700">' + jkEsc(j.address || "No address on the job") + '</div><div class="row" style="margin-top:10px">';
   if (j.address) h += '<a class="btn acc grow" href="https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(j.address) + '" target="_blank" rel="noopener">🧭 Navigate</a>';
@@ -48,9 +48,13 @@ function jkPriceHTML(j) {
     h += '<label>Special items (each)</label><div class="grid2">' + P.adders.map(function (t) { return '<button class="btn ghost sm" onclick="jkAdd(\'' + t.k + '\')">' + jkEsc(t.name) + ' +' + jkMoney(t.amt) + '</button>'; }).join("") + '</div>';
   }
   h += '<div class="row" style="margin-top:10px"><button class="btn ghost grow" onclick="jkOther()">+ Other item</button>' + (JK.draft ? '<button class="btn acc grow" onclick="jkSavePrice()">Save price</button><button class="btn ghost" onclick="JK.draft=null;jkRender()">Undo</button>' : "") + '</div>';
-  h += '<div class="muted small" style="margin-top:8px">Tell the customer the price before you load. A full trailer is ' + (P ? jkMoney(P.tiers.filter(function (t) { return t.k === "t100"; })[0].amt) : "") + '.</div></div>';
+  h += '<div class="muted small" style="margin-top:8px">Tell the customer the price before you load. ' + jkFullNote(P) + '</div></div>';
   return h;
 }
+
+function jkFullNote(P) { var t = P && P.tiers.filter(function (x) { return x.k === "t100"; })[0]; return t ? "A full trailer is " + jkMoney(t.amt) + "." : ""; }
+/* paid less than the saved price: ask first (Ray sees it in the log either way) */
+function jkUnderOK(amt) { var j = jkJob(), due = j ? jkTotal(j) : 0; return !(amt < due) || confirm("That's " + jkMoney(due - amt) + " less than the price (" + jkMoney(due) + "). Ray will see it. Go ahead?"); }
 
 function jkPayHTML(j) {
   var pay = j.state.pay, total = jkTotal(j), h = '<h2>Payment · card or cash</h2><div class="card">';
@@ -92,6 +96,7 @@ function jkPay(method) {
   if (JK.draft) { JK.msg = "Save the price first."; return jkRender(); }
   var amt = parseFloat((document.getElementById("jk_amt") || {}).value), tip = parseFloat((document.getElementById("jk_tip") || {}).value) || 0;
   if (!(amt > 0)) { JK.msg = "Enter the amount paid."; return jkRender(); }
+  if (!jkUnderOK(amt)) return;
   if (!confirm("Record " + jkMoney(amt) + " paid by " + method + (tip ? " plus a " + jkMoney(tip) + " tip" : "") + "?")) return;
   if (method === "card") return jkDo({ act: "pay", method: "card", amount: amt, tip: tip }).catch(function () {});
   jkPickPhoto().then(function (id) { return jkDo({ act: "photo", key: "cash", photoId: id }).then(function () { return jkDo({ act: "pay", method: "cash", amount: amt, tip: tip, cashPhotoId: id }); }); }).catch(function (e) { if (e.message !== "No photo") { JK.msg = e.message; jkRender(); } });

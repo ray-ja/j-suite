@@ -1,6 +1,9 @@
 /* OBX Junk Co. crew app — sign-in, today's jobs, the clock, Help. Loaded last by junk.html. */
 function jkGo(v, id) { JK.view = v; JK.jobId = id || null; JK.draft = null; JK.msg = ""; jkRender(); window.scrollTo(0, 0); }
 
+/* what the crew is told about location: in the Android app the truck is tracked while clocked in; in a browser only actions are stamped */
+function jkLocNote() { return typeof JKN !== "undefined" && JKN.on ? "The truck's location is tracked while you're clocked in." : "Location is saved with clock and job actions."; }
+
 function jkLoginHTML() {
   return '<h1>Crew sign-in</h1><div class="card"><label for="jk_u">Username</label><input id="jk_u" autocomplete="username" autocapitalize="none">' +
     '<label for="jk_p">Password</label><input id="jk_p" type="password" autocomplete="current-password">' +
@@ -13,7 +16,7 @@ function jkSignIn() {
 }
 
 function jkListHTML() {
-  var d = JK.data, h = '<h1>Today</h1><div class="muted">Signed in as ' + jkEsc(d.me.name) + ' · ' + (typeof JKN !== "undefined" && JKN.on ? '<a href="#" onclick="jknSwitch();return false">Not ' + jkEsc(d.me.name) + '? Switch</a>' : '<a href="#" onclick="jkLogout();return false">Sign out</a>') + ' · <a href="#" onclick="jkRefresh();return false">Refresh</a></div><div class="muted small">Location is saved with clock and job actions.</div>';
+  var d = JK.data, h = '<h1>Today</h1><div class="muted">Signed in as ' + jkEsc(d.me.name) + ' · ' + (typeof JKN !== "undefined" && JKN.on ? '<a href="#" onclick="jknSwitch();return false">Not ' + jkEsc(d.me.name) + '? Switch</a>' : '<a href="#" onclick="jkLogout();return false">Sign out</a>') + ' · <a href="#" onclick="jkRefresh();return false">Refresh</a></div><div class="muted small">' + jkLocNote() + '</div>';
   if (!d.jobs.length) h += '<div class="card" style="margin-top:12px">No jobs on the schedule today. Ray adds them in j-Suite.</div>';
   d.jobs.forEach(function (j) {
     var s = j.state.status || {}, chip = j.state.pay ? '<span class="chip ok">Paid</span>' : s.done ? '<span class="chip ok">Done</span>' : s.started ? '<span class="chip warn">Working</span>' : s.arrived ? '<span class="chip warn">On site</span>' : (j.date < d.day ? '<span class="chip warn">From ' + jkEsc(j.date) + '</span>' : "");
