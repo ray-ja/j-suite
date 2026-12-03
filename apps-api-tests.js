@@ -43,7 +43,7 @@ const CTX = { now: NOW, userId: "u1", userName: "Ray", today: TODAY, mileRate: 0
 
 console.log("\n--- 1. record-core builds what the main app builds ---");
 const fx0 = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "data-pre-scheduler.json"), "utf8"));
-const yc = yard.yqCalc({ leaf: "big", trees: 2, hedgeFt: 40, miles: 18 });
+const yc = yard.yqCalc({ leaf: "big", trees: 2, gutterFt: 140, miles: 18 });
 const custIn = { name: "Nags Head Rentals", phone: "252-555-0177", address: "9 Dune St, Nags Head NC" };
 let A = clone(fx0.obx), M = mainApp(A, { WZ: { cust: Object.assign({ source: "", notes: "", id: "", propertyId: "", soldBy: "u1" }, custIn), items: yard.yqItems(yc), recurring: false, disc: 0, miles: yc.miles, days: 1, hours: 0, haul: "pickup", invoiced: false, paid: false, paymentLink: "", finalPrice: 0, adjNote: "" } }, ["cNEW", "pNEW", "qNEW"]);
 const mq = M.wizPersist();

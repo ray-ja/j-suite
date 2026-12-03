@@ -24,8 +24,6 @@ const YQ_PRICES = {
   treeExtra: 100,     // each extra tree, same visit
   rental: 375,        // holiday rental refresh, up to 1/2 trailer
   sweep: 150,         // commercial lot sweep, per visit
-  hedgePerFt: 3,      // hedge trimming from the ground, up to 6 ft, clippings hauled
-  hedgeMin: 75,
   gutterBase: 150,    // gutter cleaning, one-story from the ground: $150 covers up to 120 ft
   gutterBaseFt: 120,
   gutterPerFt: 1.25   // each foot over 120
@@ -40,7 +38,6 @@ const YQ_WEIGHTS = {
   tree:      { lbs: 400,  load: 0.25, stream: "veg" },
   rental:    { lbs: 1125, load: 0.5, stream: "veg" },
   sweep:     { lbs: 100,  load: 0.1, stream: "cd" },
-  hedgeFt:   { lbs: 8,    load: 1 / 150, stream: "veg" },
   gutterFt:  { lbs: 1,    load: 1 / 1200, stream: "veg" }   // wet leaves/grit, bagged: ~120 lb per 120 ft
 };
 const YQ_VEG_TON = 75, YQ_CD_TON = 90, YQ_MILE = 0.725, YQ_DUMP_RT = 14, YQ_FLOOR = 0.35, YQ_MILES_DEF = 20;
@@ -73,8 +70,6 @@ function yqCalc(yq) {
   if (trees > 1) add("treeExtra", "Additional small tree", P.treeExtra, trees - 1, W.tree);
   add("rental", "Holiday rental refresh", P.rental, n("rental"), W.rental);
   add("sweep", "Commercial lot sweep", P.sweep, n("sweep"), W.sweep);
-  const ft = Math.max(0, Math.round(+yq.hedgeFt || 0));
-  if (ft) add("hedge", "Hedge trimming, " + ft + " ft", Math.max(P.hedgeMin, ft * P.hedgePerFt), 1, W.hedgeFt, ft);
   const gft = Math.max(0, Math.round(+yq.gutterFt || 0));
   if (gft) add("gutter", "Gutter cleaning (one-story, ground level), " + gft + " ft, debris bagged and hauled",
     yqR2(P.gutterBase + Math.max(0, gft - P.gutterBaseFt) * P.gutterPerFt), 1, W.gutterFt, gft);
@@ -102,7 +97,7 @@ function yqItems(c) {
 
 if (typeof window !== "undefined" && typeof document !== "undefined") {
   const rr = () => { if (typeof render === "function") render(); };
-  function yqNew() { return { leaf: "", extraLoads: 0, trees: 0, rental: 0, sweep: 0, hedgeFt: 0, gutterFt: 0, miles: YQ_MILES_DEF, custom: [] }; }
+  function yqNew() { return { leaf: "", extraLoads: 0, trees: 0, rental: 0, sweep: 0, gutterFt: 0, miles: YQ_MILES_DEF, custom: [] }; }
 
   /* entry from the Quotes tab: a fresh wizard straight onto the yard screen */
   window.openYardQuote = function () {
@@ -176,8 +171,6 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
       + stepper("Small trees", $(P.treeFirst) + " first · " + $(P.treeExtra) + " each extra · under 6 in., under 20 ft, open ground", "trees", +yq.trees || 0)
       + stepper("Holiday rental refresh", $(P.rental) + " · up to ½ trailer", "rental", +yq.rental || 0)
       + stepper("Commercial lot sweep", $(P.sweep) + " per visit", "sweep", +yq.sweep || 0)
-      + '<div class="row" style="align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)"><div class="grow"><b>Hedge trimming</b><div class="sub" style="white-space:normal">$' + P.hedgePerFt + '/ft, ' + $(P.hedgeMin) + ' min · from the ground, up to 6 ft</div></div>'
-      + '<input type="number" inputmode="numeric" min="0" value="' + (+yq.hedgeFt || "") + '" placeholder="0" style="width:80px;' + BIG + '" onchange="yqNum(\'hedgeFt\',this.value)"><span class="sub">ft</span></div>'
       + '<div class="row" style="align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)"><div class="grow"><b>Gutter cleaning</b><div class="sub" style="white-space:normal">' + $(P.gutterBase) + ' up to ' + P.gutterBaseFt + ' ft, $' + P.gutterPerFt + '/ft over · one-story, ground level, debris bagged and hauled</div></div>'
       + '<input type="number" inputmode="numeric" min="0" value="' + (+yq.gutterFt || "") + '" placeholder="0" style="width:80px;' + BIG + '" onchange="yqNum(\'gutterFt\',this.value)"><span class="sub">ft</span></div>'
       + '</div>';

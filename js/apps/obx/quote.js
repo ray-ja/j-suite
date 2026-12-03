@@ -14,7 +14,7 @@ function oqStartFor(custId) {
 }
 function oqKind(k) {
   OQ.kind = k;
-  OQ.sel = k === "yard" ? { leaf: "", extraLoads: 0, trees: 0, rental: 0, sweep: 0, hedgeFt: 0, gutterFt: 0, miles: YQ_MILES_DEF, custom: [] }
+  OQ.sel = k === "yard" ? { leaf: "", extraLoads: 0, trees: 0, rental: 0, sweep: 0, gutterFt: 0, miles: YQ_MILES_DEF, custom: [] }
     : { tier: "", crew: 2, xloads: 0, adders: {}, miles: (OT.data && OT.data.junk && OT.data.junk.milesDef) || 20 };
   oqKeep(); apRender();
 }
@@ -62,7 +62,6 @@ function oqYardView() {
     + apStep("Small trees", apMoney(P.treeFirst) + " first, " + apMoney(P.treeExtra) + " each extra", s.trees, "oqBump('trees',-1)", "oqBump('trees',1)")
     + apStep("Holiday rental refresh", apMoney(P.rental), s.rental, "oqBump('rental',-1)", "oqBump('rental',1)")
     + apStep("Commercial lot sweep", apMoney(P.sweep) + " a visit", s.sweep, "oqBump('sweep',-1)", "oqBump('sweep',1)")
-    + '<div class="step"><div class="grow"><b>Hedge trimming</b><div class="sub">$' + P.hedgePerFt + '/ft, ' + apMoney(P.hedgeMin) + ' min</div></div><input class="num" type="number" inputmode="numeric" value="' + (s.hedgeFt || "") + '" placeholder="ft" onchange="oqNum(\'hedgeFt\',this.value)"></div>'
     + '<div class="step"><div class="grow"><b>Gutter cleaning</b><div class="sub">' + apMoney(P.gutterBase) + ' up to ' + P.gutterBaseFt + ' ft, $' + P.gutterPerFt + '/ft over, one-story</div></div><input class="num" type="number" inputmode="numeric" value="' + (s.gutterFt || "") + '" placeholder="ft" onchange="oqNum(\'gutterFt\',this.value)"></div>'
     + '<div class="step"><input class="grow" placeholder="Custom line" value="' + apEsc(cu.desc) + '" onchange="oqCustom(\'desc\',this.value)"><input class="num" type="number" inputmode="decimal" placeholder="$" value="' + (cu.price || "") + '" onchange="oqCustom(\'price\',this.value)"></div></div>';
 }
