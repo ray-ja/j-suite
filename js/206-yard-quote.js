@@ -17,7 +17,7 @@ if (typeof window === "undefined") { var window = {}; }   // node test shim
 /* ⭐ PRICES — the one block to change (Ray may move big yard to $550). */
 const YQ_PRICES = {
   leafSmall: 350,     // up to 1/4 acre, up to 1/2 trailer
-  leafBig: 475,       // up to 1/2 acre, 1 trailer
+  leafBig: 550,       // up to 1/2 acre, 1 trailer
   extraLoad: 275,     // each extra trailer load of leaves
   treeFirst: 175,     // small tree down + hauled (under 6 in., under 20 ft, open ground)
   treeExtra: 100,     // each extra tree, same visit
