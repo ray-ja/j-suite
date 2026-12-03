@@ -369,11 +369,12 @@ window.invGenPayLinksAll = async function () {
   if (typeof render === "function") render();
   alert("Done — " + done + " link" + (done === 1 ? "" : "s") + " created" + (failed ? (", " + failed + " failed (" + firstErr + ")") : "") + ".\n\nOpen any invoice and tap “Pay online” to see the Stripe page.");
 };
-/* cash-discount line — "pay cash/check and save 3%". Presentational; shown on every invoice. */
+/* cash-discount line — "pay cash and save 3%" (obx: cash only, whole dollars; others cash/check). Presentational. */
 function invCashNote(q) {
   if (typeof quoteCashPrice !== "function") return "";
   const due = invAmountDue(q), disc = quoteCashDiscount(due), cash = quoteCashPrice(due);
   if (!(disc >= 0.5)) return "";
+  if (typeof invCashLine === "function") return invCashLine((typeof S !== "undefined" && S) ? S.biz : "", due, Math.round((typeof CASH_DISCOUNT_RATE !== "undefined" ? CASH_DISCOUNT_RATE : 0.03) * 100), money2);   // js/193: obx = cash only, whole dollars
   return `💵 Paying cash or check? Save ${Math.round((typeof CASH_DISCOUNT_RATE !== "undefined" ? CASH_DISCOUNT_RATE : 0.03) * 100)}% — ${money2(cash)} (you save ${money2(disc)})`;
 }
 /* invoice tax rows — a "Sales tax (6.75%)" line + a "Total due" line, only when the quote is a taxable service */

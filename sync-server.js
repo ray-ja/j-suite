@@ -2257,6 +2257,8 @@ function pubBizOf(store, org, q) {
   const reg = ((store && store.registry) || []).find(r => r && r.id === org && !r.deleted);
   return { name: (reg && reg.name) || org || "", phone: "", logo: "" };
 }
+/* which org a public-page biz belongs to (junk pages carry JUNK_BIZ, which is obx) */
+function bizOrgOf(biz) { if (biz === JUNK_BIZ) return "obx"; const k = Object.keys(INV_BIZ).find(o => INV_BIZ[o] === biz); return k || ""; }
 function invMoney(n) { n = Math.round((+n || 0) * 100) / 100; return (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function invItemsOf(q) { return ((q && q.items) || []).filter(it => it && (it.name || it.serviceId)); }
 function invEff(q) { return +((q && (q.finalPrice || q.total))) || 0; }
@@ -2540,7 +2542,7 @@ function invEnsureScopeLink(store, org, scope, label, fallbackUrl, cb) {
     label = String(label || "Invoice").replace(/[\r\n]+/g, " ").slice(0, 120);
     stripeCall(cfg.stripeKey, "/v1/prices", { currency: "usd", "custom_unit_amount[enabled]": "true", "custom_unit_amount[preset]": String(scope.remainingCents), "custom_unit_amount[minimum]": "100", "custom_unit_amount[maximum]": String(scope.remainingCents), "product_data[name]": label }, (st1, pr) => {
       if (st1 !== 200 || !pr || !pr.id) return done(fallbackUrl, false);
-      stripeCall(cfg.stripeKey, "/v1/payment_links", { "line_items[0][price]": pr.id, "line_items[0][quantity]": "1", "metadata[scopeKey]": scope.key, "metadata[org]": org }, (st2, pl) => {
+      stripeCall(cfg.stripeKey, "/v1/payment_links", payLinkForm(org, { "line_items[0][price]": pr.id, "line_items[0][quantity]": "1", "metadata[scopeKey]": scope.key, "metadata[org]": org }), (st2, pl) => {
         if (st2 !== 200 || !pl || !pl.url) return done(fallbackUrl, false);
         if (rec && rec.linkId) stripeCall(cfg.stripeKey, "/v1/payment_links/" + rec.linkId, { active: "false" }, () => {});
         const now = Date.now();
@@ -2630,8 +2632,8 @@ function renderInvoicePage(biz, cust, q, mats, acct, pay, combo, extras) {
   // NOT YET INVOICED → this is a QUOTE page: full line items (the breakdown IS the point of a quote —
   // e.g. a change order the customer needs to see), no pay button, no due-on-receipt language.
   const isQuote = !isCombo && !q.invoiced && !q.paid;
-  const invB = IB.invBuilderOf(q); const _cash = IB.invCashPrice(due, invB.cashPct);
-  const cashPrice = _cash.price, cashSave = _cash.save;
+  const invB = IB.invBuilderOf(q);
+  const cashLine = IB.invCashLine(bizOrgOf(biz), due, invB.cashPct, invMoney);   // obx: "Paying cash?" whole dollars; others cash/check
   const billTo = cust ? [cust.name || cust.company, (cust.company && cust.name) ? cust.company : "", [cust.address, cust.unit].filter(Boolean).join(", "), cust.phone, cust.email].filter(Boolean) : ["(no customer on file)"];
   let rows, adjRows;
   if (isCombo) {
@@ -2761,19 +2763,19 @@ function renderInvoicePage(biz, cust, q, mats, acct, pay, combo, extras) {
         if (q.plan && q.plan.status !== "cancelled" && Array.isArray(q.plan.installments) && q.plan.installments.length) return ppPageHTML(q, biz);
         const offer = (!settledAll && !isCombo && invB.offerPlan && invB.offerPlan.on) ? `<div id="ppo" style="margin-top:14px;border:1.5px solid #d1d5db;border-radius:10px;padding:12px 14px"><div style="font-weight:800">⏳ Pay over time</div><div class="muted" style="margin:2px 0 8px">${htmlEsc(IB.invOfferLabel(invB.offerPlan))}${invB.offerPlan.note ? " · " + htmlEsc(invB.offerPlan.note) : ""}</div><button class="pay2" id="ppo_btn" onclick="ppoChoose()" style="width:100%;margin-top:0;cursor:pointer;font:inherit;font-weight:700">Choose pay over time — ${IB.invOfferLabel(invB.offerPlan).split(",")[0]}</button></div>
           <script>function ppoChoose(){var b=document.getElementById("ppo_btn");if(!b)return;b.disabled=true;b.textContent="Setting it up…";fetch(location.pathname+"/plan",{method:"POST"}).then(function(r){return r.json();}).then(function(d){if(d&&d.ok){location.reload();}else{b.disabled=false;b.textContent="Couldn't set it up — tap again or text us";}}).catch(function(){b.disabled=false;b.textContent="Couldn't set it up — tap again or text us";});}</script>` : "";
-        if (invB.card === false && !settledAll) return `${cashSave >= 0.005 ? `<div class="cash" style="margin-top:22px">💵 Paying cash or check? Save ${_cash.pct}% — ${invMoney(cashPrice)} (you save ${invMoney(cashSave)})</div>` : ""}${offer}`;
+        if (invB.card === false && !settledAll) return `${cashLine ? `<div class="cash" style="margin-top:22px">${cashLine}</div>` : ""}${offer}`;
         if (settledAll || (pay && pay.paidOff)) return `<div class="pay" style="background:#eef0f3;color:#9ca3af!important;cursor:default">✓ Paid — thank you</div>`;
         if (pay && pay.url) {
           const bal = pay.scope ? pay.scope.remainingCents / 100 : due;
-          const _c2 = IB.invCashPrice(bal, invB.cashPct); const cashP = _c2.price, cashS = _c2.save;
+          const cashLine2 = IB.invCashLine(bizOrgOf(biz), bal, invB.cashPct, invMoney);
           const acctBtn = (extras && extras.acct && extras.acct.cents > Math.round(bal * 100) + 50)
             ? `<a class="pay2" href="${htmlEsc(extras.acct.url)}">Pay your whole account — ${invMoney(extras.acct.cents / 100)}</a>` : "";
           return `<a class="pay" href="${htmlEsc(pay.url)}">💳 Pay online — ${invMoney(bal)}${Math.abs(bal - due) >= 0.005 ? " balance" : ""}</a>
           ${acctBtn}
           <div class="muted" style="text-align:center;margin-top:8px">Pay the full balance, or change the amount at checkout to make a partial payment — split it across cards or payment methods by paying in parts.</div>
-          ${cashS >= 0.005 ? `<div class="cash">💵 Paying cash or check? Save ${_c2.pct}% — ${invMoney(cashP)} (you save ${invMoney(cashS)})</div>` : ""}${offer}`;
+          ${cashLine2 ? `<div class="cash">${cashLine2}</div>` : ""}${offer}`;
         }
-        return ((q.paymentLink && !q.paid) ? `<a class="pay" href="${htmlEsc(q.paymentLink)}">💳 Pay online — ${dueStr}</a>${cashSave >= 0.005 ? `<div class="cash">💵 Paying cash or check? Save ${_cash.pct}% — ${invMoney(cashPrice)} (you save ${invMoney(cashSave)})</div>` : ""}` : "") + offer;
+        return ((q.paymentLink && !q.paid) ? `<a class="pay" href="${htmlEsc(q.paymentLink)}">💳 Pay online — ${dueStr}</a>${cashLine ? `<div class="cash">${cashLine}</div>` : ""}` : "") + offer;
       })()}
       <div class="foot">${htmlEsc(invB.footer || "Thank you for your business!")}&nbsp;·&nbsp;${htmlEsc(biz.name || "")}${biz.phone ? "&nbsp;·&nbsp;" + htmlEsc(biz.phone) : ""}</div>
       <div class="noprint" style="text-align:center;margin-top:14px"><button onclick="window.print()" style="font:inherit;font-weight:700;padding:10px 18px;border-radius:8px;border:1px solid #d1d5db;background:#fff;cursor:pointer">🖨 Save as PDF / print</button></div>
@@ -2884,7 +2886,7 @@ function ppMintLink(store, org, q, inst, cb) {
   const label = ((pubBizOf(store, org, q).name || "") + " · " + invNoOf(q) + " · payment " + inst.n + " of " + q.plan.installments.length + (cust && cust.name ? " · " + cust.name : "")).slice(0, 120);
   stripeCall(skey, "/v1/prices", { currency: "usd", unit_amount: String(inst.cents), "product_data[name]": label }, (st1, pr) => {
     if (st1 !== 200 || !pr || !pr.id) return cb(new Error("Stripe price: " + (((pr || {}).error || {}).message || st1)));
-    stripeCall(skey, "/v1/payment_links", { "line_items[0][price]": pr.id, "line_items[0][quantity]": "1", "metadata[quoteId]": q.id, "metadata[org]": org, "metadata[pp]": "1", "metadata[inst]": String(inst.n) }, (st2, pl) => {
+    stripeCall(skey, "/v1/payment_links", payLinkForm(org, { "line_items[0][price]": pr.id, "line_items[0][quantity]": "1", "metadata[quoteId]": q.id, "metadata[org]": org, "metadata[pp]": "1", "metadata[inst]": String(inst.n) }), (st2, pl) => {
       if (st2 !== 200 || !pl || !pl.url) return cb(new Error("Stripe link: " + (((pl || {}).error || {}).message || st2)));
       cb(null, { url: pl.url, id: pl.id });
     });
@@ -3097,8 +3099,17 @@ const loginHits = new Map();
 /* Stripe REST call (form-encoded, like Stripe expects). form = a FLAT map of already-bracketed keys
    ("product_data[name]", "line_items[0][price]") → string values. cb(statusCode, parsedJsonOrNull). Never logs
    the key or the body. */
+/* Ray's rule: obx (OBX Junk Co. + OBX Lot Solutions) is paid by card or cash only, never bank/ACH. Every Payment
+   Link the server mints goes through this, so obx links are pinned to card instead of the dashboard defaults
+   (which can include us_bank_account). Other orgs keep the dashboard defaults (jam invoices may use ACH). */
+const CARD_ONLY_ORGS = ["obx"];
+function payLinkForm(org, form) { if (CARD_ONLY_ORGS.indexOf(String(org || "")) >= 0) form["payment_method_types[0]"] = "card"; return form; }
+/* test seam: tests swap in a stub Stripe + key lookup (never hit the network); null = the real ones */
+const STRIPE_TEST = { call: null, keyFor: null };
+function __stripeTest(h) { STRIPE_TEST.call = (h && h.call) || null; STRIPE_TEST.keyFor = (h && h.keyFor) || null; }
 function stripeForm(form) { return Object.keys(form).map(k => encodeURIComponent(k) + "=" + encodeURIComponent(form[k])).join("&"); }
 function stripeCall(key, path2, form, cb) {
+  if (STRIPE_TEST.call) return STRIPE_TEST.call(key, path2, form, cb);
   const body = stripeForm(form);
   const r = https.request("https://api.stripe.com" + path2, { method: "POST", headers: { "Authorization": "Bearer " + key, "Content-Type": "application/x-www-form-urlencoded", "Content-Length": Buffer.byteLength(body) } }, (resp) => {
     let s = ""; resp.on("data", (d) => s += d); resp.on("end", () => { let j = null; try { j = JSON.parse(s); } catch (e) {} cb(resp.statusCode, j); });
@@ -3265,7 +3276,7 @@ const STRIPE_PAID_EVENTS = ["checkout.session.completed", "checkout.session.asyn
 const STRIPE_HOOK_EVENTS = STRIPE_PAID_EVENTS.concat(["checkout.session.async_payment_failed"]);   // failed: clears "processing"
 function stripePaidEvent(ev) { const o = ev && ev.data && ev.data.object; return !!(ev && STRIPE_PAID_EVENTS.indexOf(ev.type) >= 0 && o && o.payment_status === "paid"); }
 function stripeKeyForKeys(keys, cfg, org) { const o = (keys && keys[org]) || {}; return (o.stripeKey && String(o.stripeKey)) || (cfg && cfg.stripeKey) || ""; }
-function stripeKeyFor(org) { let cfg = {}; try { cfg = JSON.parse(fs.readFileSync(path.join(__dirname, "ceo-config.json"), "utf8")); } catch (e) {} let keys = {}; try { keys = orgKeysLoad(); } catch (e) {} return stripeKeyForKeys(keys, cfg, org); }
+function stripeKeyFor(org) { if (STRIPE_TEST.keyFor) return STRIPE_TEST.keyFor(org); let cfg = {}; try { cfg = JSON.parse(fs.readFileSync(path.join(__dirname, "ceo-config.json"), "utf8")); } catch (e) {} let keys = {}; try { keys = orgKeysLoad(); } catch (e) {} return stripeKeyForKeys(keys, cfg, org); }
 /* every webhook signing secret we know, tagged by org (the global one tagged null) — the webhook tries each */
 function stripeSecretsAll() { let cfg = {}; try { cfg = JSON.parse(fs.readFileSync(path.join(__dirname, "ceo-config.json"), "utf8")); } catch (e) {} let keys = {}; try { keys = orgKeysLoad(); } catch (e) {} const out = []; Object.keys(keys).forEach(o => { if (keys[o] && keys[o].stripeWebhookSecret) out.push({ org: o, secret: keys[o].stripeWebhookSecret }); }); if (cfg.stripeWebhookSecret) out.push({ org: null, secret: cfg.stripeWebhookSecret }); return out; }
 /* write-through so existing deploy tooling reading the home files stays alive */
@@ -5468,7 +5479,8 @@ const server = http.createServer((req, res) => {
     if (!manages) { res.writeHead(403, { "Content-Type": "application/json" }); return res.end('{"error":"owner/admin only"}'); }
     readBodyUtf8(req, 2e4, (body) => {
       let p; try { p = JSON.parse(body); } catch (e) { res.writeHead(400, { "Content-Type": "application/json" }); return res.end('{"error":"bad json"}'); }
-      const skey = stripeKeyFor(String((p && p.org) || "obx").slice(0, 64));
+      const keyOrg = String((p && p.org) || "obx").slice(0, 64);
+      const skey = stripeKeyFor(keyOrg);
       if (!skey) { res.writeHead(400, { "Content-Type": "application/json" }); return res.end('{"error":"Stripe is not set up for this org — paste its restricted key in Settings → Keys first"}'); }
       const cents = Math.round(+((p && p.amountCents)) || 0);
       if (!(cents >= 50) || cents > 99999999) { res.writeHead(400, { "Content-Type": "application/json" }); return res.end('{"error":"amount must be between $0.50 and $999,999.99"}'); }   // Stripe min is $0.50
@@ -5480,7 +5492,7 @@ const server = http.createServer((req, res) => {
         const linkForm = { "line_items[0][price]": pr.id, "line_items[0][quantity]": "1" };
         if (quoteId) linkForm["metadata[quoteId]"] = quoteId;
         if (org) linkForm["metadata[org]"] = org;
-        stripeCall(skey, "/v1/payment_links", linkForm, (st2, pl) => {
+        stripeCall(skey, "/v1/payment_links", payLinkForm(keyOrg, linkForm), (st2, pl) => {
           if (st2 !== 200 || !pl || !pl.url) { res.writeHead(502, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ error: "Stripe (link): " + (((pl || {}).error || {}).message || ("HTTP " + st2)) })); }
           res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
           res.end(JSON.stringify({ url: pl.url, id: pl.id }));   // id = the payment-link id → stored as q.stripeLinkId for webhook matching
@@ -5568,7 +5580,7 @@ const server = http.createServer((req, res) => {
       const label = ((pubBizOf(store, org, q).name || "") + " · " + Math.round(pct * 100) + "% deposit · " + invNoOf(q) + (cust && cust.name ? " · " + cust.name : "")).slice(0, 120);
       stripeCall(cfg.stripeKey, "/v1/prices", { currency: "usd", unit_amount: String(cents), "product_data[name]": label }, (st1, pr) => {
         if (st1 !== 200 || !pr || !pr.id) return J(502, { error: "Stripe refused the price", detail: pr && pr.error && pr.error.message });
-        stripeCall(cfg.stripeKey, "/v1/payment_links", { "line_items[0][price]": pr.id, "line_items[0][quantity]": "1", "metadata[deposit]": "1", "metadata[quoteId]": q.id, "metadata[org]": org }, (st2, pl) => {
+        stripeCall(cfg.stripeKey, "/v1/payment_links", payLinkForm(org, { "line_items[0][price]": pr.id, "line_items[0][quantity]": "1", "metadata[deposit]": "1", "metadata[quoteId]": q.id, "metadata[org]": org }), (st2, pl) => {
           if (st2 !== 200 || !pl || !pl.url) return J(502, { error: "Stripe refused the link", detail: pl && pl.error && pl.error.message });
           if (q.depositLinkId) stripeCall(cfg.stripeKey, "/v1/payment_links/" + q.depositLinkId, { active: "false" }, () => {});
           const st = quoteDepositApply(store, org, q, cents, pl.url, pl.id); const rec = st[org].quotes.find(x => x.id === q.id); rec.depositPct = pct;
@@ -6946,4 +6958,4 @@ function sitePublishJob(siteId, page, who, n, label) {
   return job;
 }
 
-module.exports = { quoteIncomeApply, quoteCardPaidApply, buyApifyPlan, buyApifyMap, buyApifyApply, BUY_APIFY, emailBodyBuild, escapeInvoiceBuild, escapeInvoiceRecord, escapeNextNum, escapePrevMonth, ESCAPE_RATE, projectSince, SYNC_SINCE_WINDOW_MS, sendJson, adsStatsAgg, adsStatsFromFile, stripePaidEvent, STRIPE_PAID_EVENTS, STRIPE_HOOK_EVENTS, quoteScopeMembers, quoteScopePendingApply, invPlanChooseApply, ppEmailBuild, ppDueAcross, ppInstallmentPaidApply, ppPageHTML, SITES, qboStateMake, qboStateOk, qboAuthUrl, qboYearRanges, QBO_REDIRECT, stripeKeyForKeys, invEmailBuild, webLeadNotify, quoteScopePaidApply, quoteDepositApply, quoteDepositPaidApply, quoteAcceptApply, quoteIsJunk, pubBizOf, JUNK_BIZ, invOptionsOf, heroMarkApply, heroMarkRead, heroMarkClamp, siteLinksOf, sitePageTree, siteScan, siteAnnotate, siteStripScripts, siteMergeText, siteApplyEdits, siteListPages, sitePageOk, aiOnce, aiSend, AI_HTTP_TIMEOUT_MS, RCPT_VISION_MAX_TOKENS, PERSONAL_TOOLS, capParsePersonalAction, remindersDue, reminderSweep, JOURNAL_EXTRACT_SYSTEM, callAnthropicSys, voiceVocab, orgAiFor, orgAiStatus, pubBizOf, auditDiff, mergeState, mergeColl, migrateStore, hoistJobLineItems, migrateBudgetBooks, migrateCustomJobs, sanitizeUserWrites, sanitizeMessageDeletes, sanitizeRegistryWrites, sanitizeCustomJobWrites, customJobIsFinance, customJobNeedsOwner, msgAdminInOrg, orgIdsOf, accountById, membershipsOfStore, orgsForUser, writerOwnsOrg, writerManagesOrg, roleManagesMembers, storedRoleInOrg, scopedIncoming, projectUsers, projectForUser, orgAiContext, orgAiScopedContext, callAnthropic, callAnthropicTask, capTodayContext, orgIsPersonal, orgBlobIds, orgExportBundle, orgImportApply, orgDeleteApply, orgExportToDisk, ORG_EXPORT_DIR, capPersonalContext, PERSONAL_COMPANION_SYSTEM, callAnthropicAssistant, capParseAction, CAP_TOOLS, rcptParseSuggestion, rcptVisionModel, resolveModel, AI_MODELS, AI_FN_DEFAULTS, callAnthropicVision, rcptOwnedByOrg, landParseSurvey, landVisionModel, landPhotoOwnedByOrg, callAnthropicVisionSys, callGeminiImage, SHOW_AFTER_PROMPT, crewBriefParse, verifyLogin, ceoSetReceipt, ceoSetCapRead, scryptHash, scryptVerify, isScrypt, maybeUpgradeHash, accountLocked, noteFailedLogin, clearFailedLogin, makeResetToken, consumeResetToken, makeInviteToken, consumeInviteToken, hashPw, hashPwFallback, accountByName, accountByEmail, verifyAccessJwt, rateCheck, visionRateCheck, clientIp, tokenExpired, TOKEN_TTL_MS, stripeForm, verifyStripeSig, deployKeyTarget, deployKeyValueOk, gadsParseClient, gadsCustomerIdOk, gadsCodeFromInput, gadsIngestOk, orgKeyNameOk, renderInvoicePage, invNoOf, invViewGate, invLogView, invAccountOf, invComboOf, srvDueOf, srvPaidOf, srvMatsOf, srvShortTitle, invPayScopeOf, invAcctScopeOf, invEnsureScopeLink, invEnsurePayLink, loadStore, saveStore, userByCalToken, buildIcs, jobsForUser, icsEscape, icsFold, ceoProjection, ceoTokenOk, ceoBuildMessage, ceoBuildProposal, pushNotify, pushWorthy, pushNotifyOwner, pushPeek, vapidJwt, noteActive, readBodyUtf8 };
+module.exports = { bizOrgOf, payLinkForm, CARD_ONLY_ORGS, __stripeTest, ppMintLink, quoteIncomeApply, quoteCardPaidApply, buyApifyPlan, buyApifyMap, buyApifyApply, BUY_APIFY, emailBodyBuild, escapeInvoiceBuild, escapeInvoiceRecord, escapeNextNum, escapePrevMonth, ESCAPE_RATE, projectSince, SYNC_SINCE_WINDOW_MS, sendJson, adsStatsAgg, adsStatsFromFile, stripePaidEvent, STRIPE_PAID_EVENTS, STRIPE_HOOK_EVENTS, quoteScopeMembers, quoteScopePendingApply, invPlanChooseApply, ppEmailBuild, ppDueAcross, ppInstallmentPaidApply, ppPageHTML, SITES, qboStateMake, qboStateOk, qboAuthUrl, qboYearRanges, QBO_REDIRECT, stripeKeyForKeys, invEmailBuild, webLeadNotify, quoteScopePaidApply, quoteDepositApply, quoteDepositPaidApply, quoteAcceptApply, quoteIsJunk, pubBizOf, JUNK_BIZ, invOptionsOf, heroMarkApply, heroMarkRead, heroMarkClamp, siteLinksOf, sitePageTree, siteScan, siteAnnotate, siteStripScripts, siteMergeText, siteApplyEdits, siteListPages, sitePageOk, aiOnce, aiSend, AI_HTTP_TIMEOUT_MS, RCPT_VISION_MAX_TOKENS, PERSONAL_TOOLS, capParsePersonalAction, remindersDue, reminderSweep, JOURNAL_EXTRACT_SYSTEM, callAnthropicSys, voiceVocab, orgAiFor, orgAiStatus, pubBizOf, auditDiff, mergeState, mergeColl, migrateStore, hoistJobLineItems, migrateBudgetBooks, migrateCustomJobs, sanitizeUserWrites, sanitizeMessageDeletes, sanitizeRegistryWrites, sanitizeCustomJobWrites, customJobIsFinance, customJobNeedsOwner, msgAdminInOrg, orgIdsOf, accountById, membershipsOfStore, orgsForUser, writerOwnsOrg, writerManagesOrg, roleManagesMembers, storedRoleInOrg, scopedIncoming, projectUsers, projectForUser, orgAiContext, orgAiScopedContext, callAnthropic, callAnthropicTask, capTodayContext, orgIsPersonal, orgBlobIds, orgExportBundle, orgImportApply, orgDeleteApply, orgExportToDisk, ORG_EXPORT_DIR, capPersonalContext, PERSONAL_COMPANION_SYSTEM, callAnthropicAssistant, capParseAction, CAP_TOOLS, rcptParseSuggestion, rcptVisionModel, resolveModel, AI_MODELS, AI_FN_DEFAULTS, callAnthropicVision, rcptOwnedByOrg, landParseSurvey, landVisionModel, landPhotoOwnedByOrg, callAnthropicVisionSys, callGeminiImage, SHOW_AFTER_PROMPT, crewBriefParse, verifyLogin, ceoSetReceipt, ceoSetCapRead, scryptHash, scryptVerify, isScrypt, maybeUpgradeHash, accountLocked, noteFailedLogin, clearFailedLogin, makeResetToken, consumeResetToken, makeInviteToken, consumeInviteToken, hashPw, hashPwFallback, accountByName, accountByEmail, verifyAccessJwt, rateCheck, visionRateCheck, clientIp, tokenExpired, TOKEN_TTL_MS, stripeForm, verifyStripeSig, deployKeyTarget, deployKeyValueOk, gadsParseClient, gadsCustomerIdOk, gadsCodeFromInput, gadsIngestOk, orgKeyNameOk, renderInvoicePage, invNoOf, invViewGate, invLogView, invAccountOf, invComboOf, srvDueOf, srvPaidOf, srvMatsOf, srvShortTitle, invPayScopeOf, invAcctScopeOf, invEnsureScopeLink, invEnsurePayLink, loadStore, saveStore, userByCalToken, buildIcs, jobsForUser, icsEscape, icsFold, ceoProjection, ceoTokenOk, ceoBuildMessage, ceoBuildProposal, pushNotify, pushWorthy, pushNotifyOwner, pushPeek, vapidJwt, noteActive, readBodyUtf8 };

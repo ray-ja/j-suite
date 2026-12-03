@@ -26,6 +26,20 @@ function invDueLabel(inv, invoicedDate, today) {
 function invDueISO(inv, invoicedDate) { inv = inv || {}; if (inv.dueKind === "net") return invoicedDate ? invAddDaysISO(invoicedDate, Math.max(0, +inv.netDays || 0)) : ""; if (inv.dueKind === "date") return inv.dueDate || ""; return ""; }
 /* cash price for a due amount at the invoice's cash discount. Pure. */
 function invCashPrice(dueDollars, cashPct) { var p = Math.max(0, Math.min(50, +cashPct)); if (!(p > 0)) return { price: dueDollars, save: 0, pct: 0 }; var price = Math.round(dueDollars * (1 - p / 100) * 100) / 100; return { price: price, save: Math.round((dueDollars - price) * 100) / 100, pct: p }; }
+/* the cash-discount line, one helper for the hosted page + the app. obx (junk + yard): cash only, no checks, and
+   the cash price rounds to the nearest whole dollar (Ray, 2026-12-03); savings = due − that price. Other orgs keep
+   "cash or check" in cents via the caller's formatter. "" when there's nothing to save. Pure. */
+var INV_CASH_WHOLE_ORGS = ["obx"];
+function invCashWhole(n) { n = Math.round((+n || 0) * 100) / 100; return "$" + n.toLocaleString("en-US", { minimumFractionDigits: (n % 1) ? 2 : 0, maximumFractionDigits: 2 }); }
+function invCashLine(org, dueDollars, cashPct, fmt) {
+  var due = +dueDollars || 0, c = invCashPrice(due, cashPct); if (!(c.pct > 0)) return "";
+  if (INV_CASH_WHOLE_ORGS.indexOf(String(org || "")) >= 0) {
+    var price = Math.round(due * (1 - c.pct / 100)), save = Math.round((due - price) * 100) / 100;
+    return save >= 0.005 ? "💵 Paying cash? Save " + c.pct + "%: " + invCashWhole(price) + " (you save " + invCashWhole(save) + ")" : "";
+  }
+  fmt = fmt || function (n) { return "$" + (+n).toFixed(2); };
+  return c.save >= 0.005 ? "💵 Paying cash or check? Save " + c.pct + "% — " + fmt(c.price) + " (you save " + fmt(c.save) + ")" : "";
+}
 /* recompute an invoice's money from its items (discount kept as-is). Pure; returns the patch. */
 function invRecalc(items, discount) {
   var sub = 0, cost = 0; (items || []).forEach(function (i) { if (!i) return; var qty = +i.qty || 1; sub += (+i.price || 0) * qty; cost += (+i.cost || 0) * qty; });
@@ -110,7 +124,7 @@ if (typeof window !== "undefined") {
   };
   if (typeof window.openInvoice === "function") { var _oi2 = window.openInvoice; window.openInvoice = function (id) { var r = _oi2.apply(this, arguments); ibInjectInvoice(id); return r; }; }
   /* the in-app cash note honours the invoice's own percentage (js/46's is a fixed 3%) */
-  if (typeof invCashNote === "function") { invCashNote = function (q) { var v = invBuilderOf(q); if (!(+v.cashPct > 0)) return ""; var due = (typeof invAmountDue === "function") ? invAmountDue(q) : (+q.total || 0); var c = invCashPrice(due, v.cashPct); return "💵 Paying cash or check? Save " + c.pct + "% — " + ((typeof money2 === "function") ? money2(c.price) : c.price) + " (you save " + ((typeof money2 === "function") ? money2(c.save) : c.save) + ")"; }; window.invCashNote = invCashNote; }
+  if (typeof invCashNote === "function") { invCashNote = function (q) { var v = invBuilderOf(q); if (!(+v.cashPct > 0)) return ""; var due = (typeof invAmountDue === "function") ? invAmountDue(q) : (+q.total || 0); return invCashLine((typeof S !== "undefined" && S) ? S.biz : "", due, v.cashPct, (typeof money2 === "function") ? money2 : null); }; window.invCashNote = invCashNote; }
   window.invBuilderOf = invBuilderOf; window.invDueLabel = invDueLabel; window.invRecalc = invRecalc; window.invOfferLabel = invOfferLabel;
 }
-if (typeof module !== "undefined" && module.exports) { module.exports = { INV_DEFAULT: INV_DEFAULT, invBuilderOf: invBuilderOf, invDueLabel: invDueLabel, invDueISO: invDueISO, invCashPrice: invCashPrice, invRecalc: invRecalc, invOfferToPlan: invOfferToPlan, invOfferLabel: invOfferLabel, invAddDaysISO: invAddDaysISO }; }
+if (typeof module !== "undefined" && module.exports) { module.exports = { INV_DEFAULT: INV_DEFAULT, invBuilderOf: invBuilderOf, invDueLabel: invDueLabel, invDueISO: invDueISO, invCashPrice: invCashPrice, invCashLine: invCashLine, INV_CASH_WHOLE_ORGS: INV_CASH_WHOLE_ORGS, invRecalc: invRecalc, invOfferToPlan: invOfferToPlan, invOfferLabel: invOfferLabel, invAddDaysISO: invAddDaysISO }; }
