@@ -115,3 +115,10 @@ body{padding-bottom:54px}
 .services .card p{color:var(--ink,#2a2f3a)}
 .services .card a{font-weight:800;color:var(--green-d)}
 .reliability{max-width:760px}
+/* Winter prices panel (home hero) */
+.hero-prices{background:#fff;color:var(--navy);border-radius:14px;padding:22px 24px;box-shadow:0 12px 32px rgba(0,0,0,.18)}
+.hero-prices h3{margin:0 0 10px;color:var(--navy)}
+.hero-prices p{display:flex;justify-content:space-between;gap:12px;margin:0;padding:8px 0;border-bottom:1px solid var(--line)}
+.hero-prices p b{color:var(--green-d);white-space:nowrap}
+.hero-prices small{display:block;margin-top:10px;color:var(--muted)}
+.card .small{font-size:.9rem;color:var(--muted);margin-top:-6px}
