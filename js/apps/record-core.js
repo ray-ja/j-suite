@@ -5,6 +5,7 @@
    Each builder mirrors one main-app save path so a record made here is the record j-Suite would make:
      resolveCustomer → js/23 wizResolveCust · buildQuote → js/23 wizPersist · acceptToJob → js/09 acceptQuoteToJob
      addPayment → js/50 savePayment + recReconcilePaid · quoteIncome → js/40 syncQuoteIncome
+     addNote → js/07 addNote · setNext → js/06 saveCustomer's c.next (the lead's next follow-up date)
    apps-api-tests.js runs the main-app functions side by side with these and fails on any drift.
    junkCalc prices a junk quote from js/21's numbers, which the server reads from js/21 and hands over. */
 (function (root) {
@@ -149,11 +150,26 @@
     var miles = price > 0 ? r2(Math.max(0, +(sel.miles != null ? sel.miles : 20) || 0) + Math.ceil(loads - 1e-9) * (P.dumpRt || 0)) : 0;
     return { lines: lines, price: price, cost: r2(itemsCost(lines)), miles: miles, loads: loads };
   }
+  /* js/07 addNote: append {t, text} to the customer's notes (a legacy string note is kept as the first entry).
+     n = {id, text}; the id makes a replay a no-op. Returns {customer, already} */
+  function addNote(cust, n, ctx) {
+    var notes = Array.isArray(cust.notes) ? cust.notes : (cust.notes ? [{ t: "", text: String(cust.notes) }] : []);
+    if (notes.some(function (x) { return x && x.id === n.id; })) return { customer: cust, already: true };
+    var cu = clone(cust); cu.notes = clone(notes);
+    cu.notes.push({ id: n.id, t: new Date(ctx.now).toLocaleString("en-US", { timeZone: "America/New_York" }), text: String(n.text || ""), by: ctx.userName || "" });
+    return { customer: stamp(cu, ctx), already: false };
+  }
+  /* js/06 saveCustomer: c.next = the next follow-up date ("" clears it) */
+  function setNext(cust, next, ctx) {
+    if ((cust.next || "") === (next || "")) return { customer: cust, already: true };
+    var cu = clone(cust); cu.next = next || ""; return { customer: stamp(cu, ctx), already: false };
+  }
+
   /* Cost / Price / Profit / Margin with the 35% floor (CLAUDE.md) */
   function money4(price, cost) { var p = r2(price - cost); return { price: r2(price), cost: r2(cost), profit: p, margin: price > 0 ? p / price : 0, underFloor: price > 0 && p / price < 0.35 }; }
 
   var RC = { r2: r2, nyDay: nyDay, LOCK_TTL: LOCK_TTL, lockedBy: lockedBy, nextQuoteNum: nextQuoteNum, nextJobPONum: nextJobPONum, resolveCustomer: resolveCustomer, buildQuote: buildQuote,
     quoteJobTitle: quoteJobTitle, acceptToJob: acceptToJob, addPayment: addPayment, quoteIncome: quoteIncome, quoteTotalAmt: quoteTotalAmt, quotePaidAmt: quotePaidAmt, quoteBalAmt: quoteBalAmt,
-    itemsCost: itemsCost, mileageCost: mileageCost, junkCalc: junkCalc, money4: money4 };
+    itemsCost: itemsCost, mileageCost: mileageCost, addNote: addNote, setNext: setNext, junkCalc: junkCalc, money4: money4 };
   if (typeof module !== "undefined" && module.exports) module.exports = RC; else root.RC = RC;
 })(typeof window !== "undefined" ? window : this);

@@ -8,7 +8,7 @@ j-Suite is the operating app for a small Outer Banks services company (DYAD Hold
 - Never reintroduce a monolith. A single ~490KB file used to corrupt on the file-mount; the app was deliberately split into small files. A new feature = a NEW small module registered in the shell + nav. Keep files small.
 - No build step. No ES modules. Plain `<script src>` so the app also loads via `file://`. Do not add bundlers or `import`/`export`.
 - Mobile-first always — the crew works from phones.
-- Spin-off apps (`obx.html` → `/obx`, files in `js/apps/`, server `apps-api.js` at `/api/app/<app>/*`): spin-offs cover only the daily jobs; everything else links to j-Suite. They never download the store, build records only via `js/apps/record-core.js`, and stay under the `apps-budget-tests.js` limits (15KB a file, 60KB an app).
+- Spin-off apps (`obx.html` → `/obx`, `jam.html` → `/jam`, files in `js/apps/`, server `apps-api.js` at `/api/app/<app>/*`): spin-offs cover only the daily jobs; everything else links to j-Suite. They never download the store, build records only via `js/apps/record-core.js`, and stay under the `apps-budget-tests.js` limits (15KB a file, 60KB an app).
 
 ## Topology & deploy (never edit production)
 

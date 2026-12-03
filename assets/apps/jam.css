@@ -1,0 +1,8 @@
+/* assets/apps/jam.css — Jamieson Automation colours over the shared spin-off layout (obx.css). */
+:root { --acc: #1d4e89; --ok: #1f6b45; --bg: #f3f5f8; }
+#top { background: #14263f; }
+#top .jl { color: #c9d8ee; }
+.tile.on { background: #e5edf7; }
+.chip.lead { background: #fff1d6; border-color: #f0d98a; }
+textarea.big { display: block; width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; margin: 8px 0 4px; }
+.nt { margin-top: 4px; white-space: pre-wrap; }

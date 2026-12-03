@@ -1,10 +1,11 @@
 /* apps-api.js — server side of the spin-off apps (2026-12-03). Ray: "J Suite has become so bloated that I'm scared
    to even open it... keep J Suite as the back end... spin-off apps... single source of truth."
 
-   Each app is a tiny shell (obx.html) + a few files under js/apps/, talking ONLY to /api/app/<app>/*. The phone never
+   Each app is a tiny shell (obx.html, jam.html) + a few files under js/apps/, talking ONLY to /api/app/<app>/*. The phone never
    downloads the store: these routes read data.json, hand back just what the screen needs, and write by building
    records with js/apps/record-core.js (the same builders as the main app's save paths) and merging them with
-   per-record LWW (mergeState). Prices are imported, not copied: yard from js/206, junk from js/21.
+   per-record LWW (mergeState). Prices are imported, not copied: yard from js/206, junk from js/21, Jamieson packages
+   from js/apps/jam/packages.js. One server for every app: APPS says which org it is and which quote kinds it sells.
 
    Safety: owner/admin of the app's org (or the super-admin) only; "log out everywhere" honoured; truck-only logins
    refused; the org comes from the server's app table, never from the client; updatedAt is stamped here; a record
@@ -13,12 +14,17 @@
 const fs = require("fs"), path = require("path");
 const RC = require("./js/apps/record-core.js");
 
-const APPS = { obx: { org: "obx", shell: "obx.html" } };
+const APPS = {
+  obx: { org: "obx", shell: "obx.html", kinds: ["yard", "junk"], kindErr: "pick Yard or Junk" },
+  jam: { org: "jam", shell: "jam.html", kinds: ["pkg"], kindErr: "pick a package" }
+};
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ID_RE = /^[A-Za-z0-9_-]{6,48}$/;
 const MANAGER_ROLES = ["owner", "admin"];
 
 function make(ctx) {
   const yard = require(path.join(ctx.root, "js", "206-yard-quote.js"));
+  const jamPk = require(path.join(ctx.root, "js", "apps", "jam", "packages.js"));
   let pricingCache = null, mileRate = 0.725;
   try { const m = /var MILEAGE_RATE\s*=\s*([\d.]+)/.exec(fs.readFileSync(path.join(ctx.root, "js", "20-quote-wizard-configurable-sl.js"), "utf8")); if (m) mileRate = +m[1]; } catch (e) {}
   function junkPricing() {
@@ -47,7 +53,7 @@ function make(ctx) {
     const mem = users.find(m => m && m.kind === "membership" && !m.deleted && m.accountId === acct.id && m.orgId === org && m.active !== false);
     const role = acct.superAdmin ? "owner" : (mem ? mem.role : null);
     if (MANAGER_ROLES.indexOf(role) < 0) return { code: 403, error: "Owners and admins only. Use j-Suite." };
-    return { store: store, acct: acct, role: role, org: org };
+    return { store: store, acct: acct, role: role, org: org, app: app };
   }
   const seesCost = role => MANAGER_ROLES.indexOf(role) >= 0;
   const ctxFor = (a, now) => ({ now: now, userId: a.acct.id, userName: a.acct.username || "", today: RC.nyDay(now), mileRate: mileRate });
@@ -87,29 +93,43 @@ function make(ctx) {
     const since = RC.nyDay(now - 45 * 864e5);
     const open = (slab.quotes || []).filter(q => q && !q.deleted && !q.accepted && !q.paid && String(q.date || "") >= since)
       .sort((x, y) => (y.updatedAt || 0) - (x.updatedAt || 0)).slice(0, 20).map(q => quoteView(a.store, slab, q, a.role));
-    return { ok: true, me: { id: a.acct.id, name: a.acct.name || a.acct.username || "", role: a.role }, day: day, jobs: jobs, openQuotes: open, crew: roster(a.store, a.org), junk: junkPricing(), mileRate: mileRate };
+    const due = (slab.customers || []).filter(c => c && !c.deleted && c.status === "Lead" && DAY_RE.test(String(c.next || "")) && c.next <= end)
+      .sort((x, y) => String(x.next).localeCompare(String(y.next))).slice(0, 30).map(custView);
+    const out = { ok: true, me: { id: a.acct.id, name: a.acct.name || a.acct.username || "", role: a.role }, day: day, jobs: jobs, openQuotes: open, leadsDue: due, crew: roster(a.store, a.org), mileRate: mileRate };
+    if (APPS[a.app].kinds.indexOf("junk") >= 0) out.junk = junkPricing();
+    return out;
   }
-  function customers(a, qstr) {
+  /* a customer as the list shows it: contact, status, the lead's next follow-up, the last few notes */
+  const noteList = c => (Array.isArray(c.notes) ? c.notes : (c.notes ? [{ t: "", text: String(c.notes) }] : [])).filter(n => n && n.text);
+  function custView(c, props) {
+    const ps = props ? props.filter(p => (p.customerIds || []).indexOf(c.id) >= 0).map(p => ({ id: p.id, address: p.address || "" })) : [];
+    return { id: c.id, name: c.name || c.company || "", company: c.name && c.company ? c.company : "", phone: phoneOf(c), email: c.email || ((c.emails || [])[0] || {}).email || "",
+      address: (ps[0] && ps[0].address) || c.address || "", town: c.town || "", props: ps, status: c.status || "", next: c.next || "",
+      notes: noteList(c).slice(-3).map(n => ({ t: String(n.t || ""), text: String(n.text).slice(0, 400) })) };
+  }
+  function customers(a, qstr, leads) {
     const slab = a.store[a.org] || {}, q = String(qstr || "").trim().toLowerCase(), digits = q.replace(/\D/g, "");
     const props = (slab.properties || []).filter(p => p && !p.deleted);
-    const propsOf = id => props.filter(p => (p.customerIds || []).indexOf(id) >= 0).map(p => ({ id: p.id, address: p.address || "" }));
     let list = (slab.customers || []).filter(c => c && !c.deleted);
+    if (leads) list = list.filter(c => c.status === "Lead");
     if (q) list = list.filter(c => {
-      const hay = [c.name, c.company, c.address].concat(propsOf(c.id).map(p => p.address)).join(" ").toLowerCase();
+      const hay = [c.name, c.company, c.address, c.town, c.email].concat(props.filter(p => (p.customerIds || []).indexOf(c.id) >= 0).map(p => p.address)).join(" ").toLowerCase();
       return hay.indexOf(q) >= 0 || (digits.length >= 3 && String(phoneOf(c)).replace(/\D/g, "").indexOf(digits) >= 0);
     });
-    list = list.sort((x, y) => (y.updatedAt || 0) - (x.updatedAt || 0)).slice(0, q ? 25 : 15);
-    return { ok: true, customers: list.map(c => { const ps = propsOf(c.id); return { id: c.id, name: c.name || c.company || "", phone: phoneOf(c), address: (ps[0] && ps[0].address) || c.address || "", props: ps }; }) };
+    if (leads) list = list.sort((x, y) => String(x.next || "9999").localeCompare(String(y.next || "9999"))).slice(0, 60);
+    else list = list.sort((x, y) => (y.updatedAt || 0) - (x.updatedAt || 0)).slice(0, q ? 25 : 15);
+    return { ok: true, customers: list.map(c => custView(c, props)) };
   }
 
   /* --- writes: each returns {records} to merge, or {code, error}; pure over the store --- */
   function buildQuoteWrite(store, a, p, now) {
     const slab = store[a.org] || {}, c = ctxFor(a, now);
     if (!ID_RE.test(String(p.id || ""))) return { code: 400, error: "bad quote id" };
-    const kind = p.kind === "junk" ? "junk" : (p.kind === "yard" ? "yard" : "");
-    if (!kind) return { code: 400, error: "pick Yard or Junk" };
+    const kind = APPS[a.app].kinds.indexOf(p.kind) >= 0 ? p.kind : "";
+    if (!kind) return { code: 400, error: APPS[a.app].kindErr };
     let items, miles;
     if (kind === "yard") { const yc = yard.yqCalc(p.sel || {}); items = yard.yqItems(yc); miles = yc.miles; }
+    else if (kind === "pkg") { const pc = jamPk.calc(p.sel || {}); items = pc.lines; miles = pc.miles; }
     else { const P = junkPricing(); if (!P) return { code: 500, error: "junk prices unavailable" }; const jc = RC.junkCalc(P, p.sel || {}); items = jc.lines; miles = jc.miles; }
     if (!items.length) return { code: 400, error: "Tap at least one package." };
     const cu = p.customer || {};
@@ -167,7 +187,26 @@ function make(ctx) {
     if (inc) recs.income = [inc];
     return { quote: r.quote, records: recs };
   }
-  const WRITES = { quote: buildQuoteWrite, book: buildBook, pay: buildPay };
+  /* a lead's one-tap actions: log a note, set the next follow-up date. Customer locked in j-Suite → 409. */
+  function custFor(slab, a, p, now) {
+    const c = (slab.customers || []).find(x => x && !x.deleted && x.id === p.customerId); if (!c) return { code: 404, error: "customer not found" };
+    const who = RC.lockedBy(slab, "customer", c.id, a.acct.id, now); if (who) return { code: 409, error: who + " is editing this customer in j-Suite." };
+    return { c: c };
+  }
+  function buildNote(store, a, p, now) {
+    const slab = store[a.org] || {}, f = custFor(slab, a, p, now); if (f.error) return f;
+    if (!ID_RE.test(String(p.noteId || ""))) return { code: 400, error: "bad note id" };
+    const text = String(p.text || "").trim().slice(0, 2000); if (!text) return { code: 400, error: "Type the note." };
+    const r = RC.addNote(f.c, { id: p.noteId, text: text }, ctxFor(a, now));
+    return { customer: r.customer, records: r.already ? {} : { customers: [r.customer] } };
+  }
+  function buildNext(store, a, p, now) {
+    const slab = store[a.org] || {}, f = custFor(slab, a, p, now); if (f.error) return f;
+    const next = String(p.next || ""); if (next && !DAY_RE.test(next)) return { code: 400, error: "pick a date" };
+    const r = RC.setNext(f.c, next, ctxFor(a, now));
+    return { customer: r.customer, records: r.already ? {} : { customers: [r.customer] } };
+  }
+  const WRITES = { quote: buildQuoteWrite, book: buildBook, pay: buildPay, note: buildNote, next: buildNext };
 
   function commit(store, org, records) {
     const patch = { [org]: {} };
@@ -189,7 +228,7 @@ function make(ctx) {
     const app = m[1], route = m[2], now = Date.now();
     const a = auth(req, app); if (a.error) return J(res, a.code, { error: a.error, relogin: !!a.relogin });
     if (req.method === "GET" && route === "today") return J(res, 200, today(a, now));
-    if (req.method === "GET" && route === "customers") return J(res, 200, customers(a, new URL(req.url, "http://x").searchParams.get("q")));
+    if (req.method === "GET" && route === "customers") { const sp = new URL(req.url, "http://x").searchParams; return J(res, 200, customers(a, sp.get("q"), sp.get("leads") === "1")); }
     if (req.method === "GET" && route === "quote") {
       const id = new URL(req.url, "http://x").searchParams.get("id"), slab = a.store[a.org] || {}, q = (slab.quotes || []).find(x => x && !x.deleted && x.id === id);
       return q ? J(res, 200, { ok: true, quote: quoteView(a.store, slab, q, a.role), crew: roster(a.store, a.org) }) : J(res, 404, { error: "quote not found" });
@@ -202,13 +241,15 @@ function make(ctx) {
         const built = WRITES[route](store, a, p, t);
         if (built.error) return J(res, built.code, { error: built.error });
         let merged; try { merged = commit(store, a.org, built.records); } catch (e) { return J(res, 500, { error: "save failed" }); }
-        const slab = merged[a.org] || {}, q = (slab.quotes || []).find(x => x && x.id === built.quote.id) || built.quote;
+        const slab = merged[a.org] || {};
+        if (built.customer) { const c = (slab.customers || []).find(x => x && x.id === built.customer.id) || built.customer; return J(res, 200, { ok: true, customer: custView(c, (slab.properties || []).filter(x => x && !x.deleted)) }); }
+        const q = (slab.quotes || []).find(x => x && x.id === built.quote.id) || built.quote;
         return J(res, 200, { ok: true, quote: quoteView(merged, slab, q, a.role) });
       });
     }
     return J(res, 404, { error: "not found" });
   }
-  return { handle: handle, serveShell: serveShell, shellApp: shellApp, auth: auth, today: today, customers: customers, writes: WRITES, junkPricing: junkPricing, quoteView: quoteView };
+  return { handle: handle, serveShell: serveShell, shellApp: shellApp, auth: auth, today: today, customers: customers, writes: WRITES, junkPricing: junkPricing, quoteView: quoteView, jamPackages: jamPk };
 }
 
 module.exports = { make, APPS };

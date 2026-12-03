@@ -8,6 +8,7 @@ const srv = require("./sync-server.js");
 const junkCrew = require("./junk-crew.js");
 const appsApi = require("./apps-api.js");
 const yard = require("./js/206-yard-quote.js");
+const JP = require("./js/apps/jam/packages.js");
 let pass = 0, fail = 0;
 const ok = (n, c, info) => { if (c) { pass++; console.log("  ok  " + n); } else { fail++; console.log("  FAIL " + n + (info !== undefined ? "\n       " + JSON.stringify(info).slice(0, 900) : "")); } };
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -31,9 +32,9 @@ const MAIN = [
   grab("09-schedule.js", "function quoteJobTitle("), grab("09-schedule.js", "window.acceptQuoteToJob=function"),
   grab("50-receivables.js", "function quoteTotalAmt("), grab("50-receivables.js", "function quotePaidAmt("), grab("50-receivables.js", "function quoteBalAmt("),
   grab("50-receivables.js", "function recReconcilePaid("), grab("50-receivables.js", "window.savePayment = function"),
-  grab("40-finance.js", "window.syncQuoteIncome = function")].join("");
+  grab("40-finance.js", "window.syncQuoteIncome = function"), grab("07-properties-own-entity-m-n-wi.js", "window.addNote=function")].join("");
 function mainApp(slab, vals, ids) {
-  const sb = { D: () => slab, BIZ: { obx: {} }, S: { biz: "obx" }, today: () => TODAY, now: () => NOW, uid: () => ids.shift(), save() {}, render() {}, closeModal() {}, money: n => "$" + n, fmtDate: d => d,
+  const sb = { D: () => slab, BIZ: { obx: {}, jam: { recurring: false } }, S: { biz: vals.biz || "obx" }, openCustomer() {}, today: () => TODAY, now: () => NOW, uid: () => ids.shift(), save() {}, render() {}, closeModal() {}, money: n => "$" + n, fmtDate: d => d,
     touch: r => { r.updatedAt = NOW; r.editedBy = "u1"; r.editedAt = NOW; return r; }, curUser: () => ({ id: "u1", username: "Ray" }), geocodeProp() {}, val: id => vals[id],
     actProps: () => (slab.properties || []).filter(p => p && !p.deleted), JOBCREW: new Set(vals.crew || []), WZ: vals.WZ };
   sb.window = sb; vm.createContext(sb); vm.runInContext(MAIN, sb); return sb;
@@ -86,7 +87,7 @@ ok("junk lines are bandKey junk (OBX Junk Co. brand) with hard-cost disposal > 0
 /* ---- the HTTP side, in memory ---- */
 function harness(store) {
   const h = { store: store, saves: 0 };
-  const toks = { tOwner: { userId: "u1", issued: NOW }, tAdmin: { userId: "u4", issued: NOW }, tCrew: { userId: "u2", issued: NOW }, tSuper: { userId: "su", issued: NOW }, tJam: { userId: "u5", issued: NOW }, tTruck: { userId: "u6", issued: NOW }, tOld: { userId: "u7", issued: NOW - 1e6 } };
+  const toks = { tOwner: { userId: "u1", issued: NOW }, tAdmin: { userId: "u4", issued: NOW }, tCrew: { userId: "u2", issued: NOW }, tSuper: { userId: "su", issued: NOW }, tJam: { userId: "u5", issued: NOW }, tTruck: { userId: "u6", issued: NOW }, tOld: { userId: "u7", issued: NOW - 1e6 }, tChase: { userId: "u3", issued: NOW } };
   h.api = appsApi.make({ root: __dirname, build: "t", junkCrew: junkCrew, loadStore: () => clone(h.store), saveStore: s => { h.saves++; h.store = clone(s); }, mergeState: srv.mergeState, userTokenRec: t => toks[t] || null, readBodyUtf8: (req, l, cb) => cb(req.body) });
   h.call = (method, url, tok, body) => {
     const res = { writeHead(c) { this.code = c; }, end(b) { this.body = b; } };
@@ -107,14 +108,15 @@ const quoteBody = (o) => Object.assign({ id: "q_app_000001", op: "op_1", kind: "
 
 console.log("\n--- 2. permissions on every route ---");
 let H = harness(fresh());
-const routes = [["GET", "/api/app/obx/today"], ["GET", "/api/app/obx/customers?q=sea"], ["GET", "/api/app/obx/quote?id=q1"], ["POST", "/api/app/obx/quote", quoteBody()], ["POST", "/api/app/obx/book", { quoteId: "q2", jobId: "j_app_000001", date: TODAY }], ["POST", "/api/app/obx/pay", { quoteId: "q2", payId: "pay_app_00001", method: "cash", amount: 5 }]];
+const routes = [["GET", "/api/app/obx/today"], ["GET", "/api/app/obx/customers?q=sea"], ["GET", "/api/app/obx/quote?id=q1"], ["POST", "/api/app/obx/quote", quoteBody()], ["POST", "/api/app/obx/book", { quoteId: "q2", jobId: "j_app_000001", date: TODAY }], ["POST", "/api/app/obx/pay", { quoteId: "q2", payId: "pay_app_00001", method: "cash", amount: 5 }],
+  ["POST", "/api/app/obx/note", { customerId: "c1", noteId: "n_app_000001", text: "hi" }], ["POST", "/api/app/obx/next", { customerId: "c1", next: TODAY }]];
 routes.forEach(([m, u, b]) => {
   const st0 = JSON.stringify(H.store);
   const codes = ["", "nope", "tCrew", "tJam", "tTruck", "tOld"].map(t => H.call(m, u, t, b).code);
   ok(m + " " + u.split("?")[0] + ": no token/unknown → 401, crew/jam-only/truck-only → 403, logged-out-everywhere → 401; nothing written", codes.join() === "401,401,403,403,403,401" && JSON.stringify(H.store) === st0, codes);
 });
 ok("owner, admin and super-admin may read Today", ["tOwner", "tAdmin", "tSuper"].every(t => H.call("GET", "/api/app/obx/today", t).code === 200));
-ok("an unknown app is 404", H.call("GET", "/api/app/jam/today", "tOwner").code === 404 && H.call("GET", "/api/app/obx/nothing", "tOwner").code === 404);
+ok("an unknown app is 404", H.call("GET", "/api/app/zzz/today", "tOwner").code === 404 && H.call("GET", "/api/app/obx/nothing", "tOwner").code === 404);
 const td = H.call("GET", "/api/app/obx/today", "tOwner").j;
 ok("Today never ships the store: no passhash, tokens, other orgs or account records", !/passhash|calToken|Hatteras Holdings|"users"/.test(JSON.stringify(td)) && td.crew.every(c => Object.keys(c).join() === "id,name"));
 ok("customer search finds by name and by phone digits", H.call("GET", "/api/app/obx/customers?q=seaside", "tOwner").j.customers[0].id === "c1" && H.call("GET", "/api/app/obx/customers?q=0101", "tOwner").j.customers.some(c => c.id === "c1"));
@@ -190,6 +192,106 @@ const cr = census(pulled);
 ok("a stale phone pushing its old copy loses nothing the app wrote (LWW keeps the newer records)", Object.keys(af).every(k => af[k].every(id => (cr[k] || []).indexOf(id) >= 0)) && pulled.obx.quotes.find(q => q.id === "q_app_000001").paid && pulled.obx.jobs.some(j => j.id === "j_app_000001"));
 ok("a fresh pull is zero-loss end to end", same(census(pulled), census(srv.mergeState(pulled, {}))));
 ok("migrateStore (load) keeps every app record", (m => ["obx.quotes", "obx.jobs", "obx.income", "obx.customers"].every(k => af[k].every(id => (census(m)[k] || []).indexOf(id) >= 0)))(srv.migrateStore(clone(pulled))));
+
+/* ================= /jam: Jamieson Automation (org jam) ================= */
+console.log("\n--- 6. jam: record-core parity (packages quote, note, next) ---");
+const pkSel = { pk: { tv: 2, wifi: 1, music: 1 }, miles: 30 }, pc = JP.calc(pkSel);
+ok("packages price from the one block: TV $279 + 2nd TV $179 + Wi-Fi $449 + Music Zone $1,295", pc.price === 279 + 179 + 449 + 1295 && pc.lines.length === 4 && pc.miles === 30);
+const jcIn = { name: "Gather at Village Beach Club", phone: "252-597-9937", address: "1 Beach Club Dr, Nags Head NC" };
+let JA = clone(fx0.jam); M = mainApp(JA, { biz: "jam", WZ: { cust: Object.assign({ source: "", notes: "", id: "", propertyId: "", soldBy: "u5" }, jcIn), items: pc.lines, recurring: false, disc: 0, miles: pc.miles, days: 1, hours: 0, haul: "pickup", invoiced: false, paid: false, paymentLink: "", finalPrice: 0, adjNote: "" } }, ["cJ", "pJ", "qJ"]);
+const mjq = M.wizPersist(), jr = RC.resolveCustomer(clone(fx0.jam), Object.assign({ newId: "cJ", newPropId: "pJ", soldBy: "u5" }, jcIn), CTX);
+const rjq = RC.buildQuote(clone(fx0.jam), null, { id: "qJ", items: pc.lines, miles: pc.miles, crewN: 1, customer: { name: jcIn.name, address: jcIn.address } }, jr, CTX);
+ok("jam package quote = js/23 wizPersist's on the jam slab (every field)", same(rjq, mjq), [rjq, mjq]);
+JA = clone(fx0.jam); JA.customers[0].notes = [];
+M = mainApp(JA, { f_note: "Called, left a message" }, []); M.addNote("jc1");
+const mn = JA.customers[0].notes[0], rn = RC.addNote(clone(fx0.jam.customers[0]), { id: "n_app_000001", text: "Called, left a message" }, CTX).customer.notes[0];
+ok("logged note = js/07 addNote's {t, text} (plus id for replays and who)", mn.text === rn.text && /^\d{1,2}\/\d{1,2}\/\d{4}, \d{1,2}:\d{2}:\d{2} [AP]M$/.test(rn.t) && /^\d{1,2}\/\d{1,2}\/\d{4}, /.test(mn.t) && Object.keys(mn).every(k => k in rn) && Object.keys(rn).filter(k => !(k in mn)).sort().join() === "by,id", [mn, rn]);
+ok("a legacy string note is kept as the first entry", (r => r.notes.length === 2 && r.notes[0].text === "From website form" && r.notes[1].text === "x")(RC.addNote({ id: "w1", notes: "From website form" }, { id: "n_app_000002", text: "x" }, CTX).customer));
+ok("next follow-up = js/06's c.next, stamped; same date again is a no-op", (r => r.customer.next === "2026-12-08" && r.customer.updatedAt === NOW && RC.setNext(r.customer, "2026-12-08", CTX).already)(RC.setNext({ id: "x", next: "" }, "2026-12-08", CTX)));
+
+console.log("\n--- 7. jam: permissions on every route ---");
+const soon = RC.nyDay(Date.now() + 2 * 864e5), later = RC.nyDay(Date.now() + 30 * 864e5);
+function jamFresh() {
+  const s = fresh();
+  s.users.push({ id: "m8", kind: "membership", orgId: "jam", accountId: "u3", role: "crew", active: true, updatedAt: 1 }, { id: "m9", kind: "membership", orgId: "jam", accountId: "u6", role: "owner", active: true, updatedAt: 1 },
+    { id: "m10", kind: "membership", orgId: "jam", accountId: "u7", role: "owner", active: true, updatedAt: 1 }, { id: "m11", kind: "membership", orgId: "jam", accountId: "u4", role: "admin", active: false, updatedAt: 1 });
+  s.jam.customers.push({ id: "lead_pier", name: "", company: "Nags Head Pier", status: "Lead", next: soon, phone: "2524414200", email: "info@nagsheadpier.com", town: "Nags Head", notes: [{ t: "12/3/2026, 5:46:02 AM", text: "cold email" }], updatedAt: 5 },
+    { id: "lead_salt", name: "", company: "Salt & Cypress", status: "Lead", next: later, phone: "2524210257", notes: "From website form", updatedAt: 5 });
+  return s;
+}
+H = harness(jamFresh());
+const jamQ = (o) => Object.assign({ id: "q_jam_000001", op: "op_j1", kind: "pkg", sel: { pk: { tv: 1 }, miles: 20 }, customer: { id: "lead_pier", name: "", phone: "", address: "Pier Rd, Nags Head NC", newId: "c_jam_000001", newPropId: "p_jam_000001" } }, o || {});
+const jamRoutes = [["GET", "/api/app/jam/today"], ["GET", "/api/app/jam/customers?q=pier"], ["GET", "/api/app/jam/customers?leads=1"], ["GET", "/api/app/jam/quote?id=jq1"], ["POST", "/api/app/jam/quote", jamQ()],
+  ["POST", "/api/app/jam/book", { quoteId: "jq1", jobId: "j_jam_000001", date: TODAY }], ["POST", "/api/app/jam/pay", { quoteId: "jq1", payId: "pay_jam_00001", method: "cash", amount: 5 }],
+  ["POST", "/api/app/jam/note", { customerId: "lead_pier", noteId: "n_jam_000001", text: "called" }], ["POST", "/api/app/jam/next", { customerId: "lead_pier", next: "2026-12-10" }]];
+jamRoutes.forEach(([m, u, b]) => {
+  const st0 = JSON.stringify(H.store);
+  const codes = ["", "nope", "tOwner", "tAdmin", "tCrew", "tChase", "tTruck", "tOld"].map(t => H.call(m, u, t, b).code);
+  ok("jam " + m + " " + u.split("?")[0] + ": no token → 401, obx-only owner / inactive jam admin / crew / jam crew → 403, truck-only → 403, logged out → 401; nothing written", codes.join() === "401,401,403,403,403,403,403,401" && JSON.stringify(H.store) === st0, codes);
+});
+ok("the jam owner and the super-admin may use /jam", ["tJam", "tSuper"].every(t => H.call("GET", "/api/app/jam/today", t).code === 200));
+ok("the jam owner can't use /obx (org checked on the server)", H.call("GET", "/api/app/obx/today", "tJam").code === 403 && H.call("POST", "/api/app/obx/note", "tJam", { customerId: "c1", noteId: "n_x_000001", text: "x" }).code === 403);
+ok("a jam write never lands in obx, even naming an obx customer", H.call("POST", "/api/app/jam/note", "tJam", { customerId: "c1", noteId: "n_x_000002", text: "x" }).code === 404 && !JSON.stringify(H.store.obx).includes("n_x_000002"));
+const jt0 = H.call("GET", "/api/app/jam/today", "tJam").j;
+ok("jam Today: leads due this week (next date) only, no junk pricing, no store", jt0.leadsDue.map(c => c.id).join() === "lead_pier" && jt0.leadsDue[0].next === soon && !("junk" in jt0) && !/passhash|calToken|Seaside/.test(JSON.stringify(jt0)));
+const jl = H.call("GET", "/api/app/jam/customers?leads=1", "tJam").j.customers;
+ok("Leads list: only status Lead, soonest follow-up first, business name + email + last note", jl.map(c => c.id).join() === "lead_pier,lead_salt" && jl[0].name === "Nags Head Pier" && jl[0].email === "info@nagsheadpier.com" && jl[1].notes[0].text === "From website form");
+ok("a package quote saves on jam, priced by the server ($279), cost for the owner only", (r => r.code === 200 && r.j.quote.total === 279 && "margin" in r.j.quote && H.store.jam.quotes.some(q => q.id === "q_jam_000001" && q.appSrc === "jam-app" && !q.kind))(H.call("POST", "/api/app/jam/quote", "tJam", jamQ())));
+ok("the client's prices are ignored: the server re-prices from packages.js", (r => r.code === 200 && r.j.quote.total === 449)(H.call("POST", "/api/app/jam/quote", "tJam", jamQ({ op: "op_j2", sel: { pk: { wifi: 1 }, price: 1 }, items: [{ name: "free", price: 0 }] }))));
+ok("a yard or junk quote is refused on /jam; a package on /obx is refused", H.call("POST", "/api/app/jam/quote", "tJam", jamQ({ op: "op_j3", kind: "yard" })).code === 400 && H.call("POST", "/api/app/obx/quote", "tOwner", quoteBody({ kind: "pkg", sel: { pk: { tv: 1 } } })).code === 400);
+ok("crew never sees cost on a jam quote", (q => !("cost" in H.api.quoteView(H.store, H.store.jam, q, "crew")))(H.store.jam.quotes.find(x => x.id === "q_jam_000001")));
+
+console.log("\n--- 8. jam: replays never duplicate ---");
+H = harness(jamFresh());
+const nb = { customerId: "lead_pier", noteId: "n_jam_000001", text: "Called the manager, call back Tuesday", op: "op_n1" };
+const n1 = H.call("POST", "/api/app/jam/note", "tJam", nb), sv1 = H.saves, n2 = H.call("POST", "/api/app/jam/note", "tJam", nb);
+const pier = () => H.store.jam.customers.find(c => c.id === "lead_pier");
+ok("note logged: appended after the old note, stamped, answer is the customer", n1.code === 200 && pier().notes.length === 2 && pier().notes[1].text === nb.text && pier().notes[1].by === "Jam" && pier().updatedAt >= T0 && n1.j.customer.notes.slice(-1)[0].text === nb.text);
+ok("the note replayed: still one, nothing saved", n2.code === 200 && pier().notes.length === 2 && H.saves === sv1);
+const x1 = H.call("POST", "/api/app/jam/next", "tJam", { customerId: "lead_pier", next: "2026-12-10" }), sv2 = H.saves, x2 = H.call("POST", "/api/app/jam/next", "tJam", { customerId: "lead_pier", next: "2026-12-10" });
+ok("next date set; replayed: nothing saved", x1.code === 200 && pier().next === "2026-12-10" && x2.code === 200 && H.saves === sv2 && x1.j.customer.next === "2026-12-10");
+ok("bad date / empty note / unknown customer refused", H.call("POST", "/api/app/jam/next", "tJam", { customerId: "lead_pier", next: "12/10" }).code === 400 && H.call("POST", "/api/app/jam/note", "tJam", { customerId: "lead_pier", noteId: "n_jam_000009", text: " " }).code === 400 && H.call("POST", "/api/app/jam/note", "tJam", { customerId: "nobody", noteId: "n_jam_000009", text: "x" }).code === 404);
+ok("clearing the next date works", H.call("POST", "/api/app/jam/next", "tJam", { customerId: "lead_pier", next: "" }).code === 200 && pier().next === "");
+H.store.jam.locks = [{ id: "lk_customer_lead_salt", userId: "u1", name: "Ray", ts: Date.now(), updatedAt: Date.now() }];
+ok("a lead open in j-Suite (soft lock) → 409, nothing written", (st => H.call("POST", "/api/app/jam/note", "tJam", { customerId: "lead_salt", noteId: "n_jam_000005", text: "x" }).code === 409 && JSON.stringify(H.store.jam.customers) === st)(JSON.stringify(H.store.jam.customers)));
+const jq1 = H.call("POST", "/api/app/jam/quote", "tJam", jamQ()), nJQ = H.store.jam.quotes.length;
+H.call("POST", "/api/app/jam/quote", "tJam", jamQ());
+ok("the package quote replayed: still one quote, the lead goes Quoted", jq1.code === 200 && H.store.jam.quotes.length === nJQ && pier().status === "Quoted");
+const jb = { quoteId: "q_jam_000001", jobId: "j_jam_000001", date: soon, time: "10:00", crew: ["u5", "u1"], op: "op_jb" };
+H.call("POST", "/api/app/jam/book", "tJam", jb); const nJJ = H.store.jam.jobs.length; H.call("POST", "/api/app/jam/book", "tJam", Object.assign({}, jb, { jobId: "j_jam_000002" }));
+ok("booked once; crew limited to the jam roster (Ray isn't in jam here)", H.store.jam.jobs.length === nJJ && H.store.jam.jobs.find(j => j.id === "j_jam_000001").crew.join() === "u5");
+ok("jam Today lists the booked job this week", H.call("GET", "/api/app/jam/today", "tJam").j.jobs.some(j => j.id === "j_jam_000001" && j.total === 279));
+const jp = { quoteId: "q_jam_000001", payId: "pay_jam_000001", method: "check", amount: 279, ref: "1201" };
+H.call("POST", "/api/app/jam/pay", "tJam", jp); H.call("POST", "/api/app/jam/pay", "tJam", jp);
+const jqp = H.store.jam.quotes.find(q => q.id === "q_jam_000001"), jinc = (H.store.jam.income || []).filter(e => e.id === "inc_q_q_jam_000001");
+ok("check paid once; the income books in jam (inc_q_, $279), none in obx", jqp.paid && jqp.payments.length === 1 && jinc.length === 1 && jinc[0].amount === 279 && !(H.store.obx.income || []).some(e => e.id === "inc_q_q_jam_000001"));
+ok("a card link is stored on the jam quote for the webhook", H.call("POST", "/api/app/jam/pay", "tJam", { quoteId: "jq1", method: "link", url: "https://buy.stripe.com/test_j", linkId: "plink_jam1" }).code === 200 && H.store.jam.quotes.find(q => q.id === "jq1").stripeLinkId === "plink_jam1");
+
+ok("the jam screens render: package tiles with prices, a lead's call/text/email, note + next-date controls", (() => {
+  const sb = { window: {}, JP: JP, RC: RC, apMoney: n => "$" + n, apEsc: x => String(x == null ? "" : x), apStep: (l, sub, v) => "<step>" + l + "|" + sub + "|" + v + "</step>", apCacheGet: () => null, apCacheSet() {}, apId: k => k + "_1",
+    apMoneyStrip: m => "<strip " + m.price + ">", apTel: p => "tel:" + p, apMap: a => "map:" + a, apToday: () => "2026-12-03", apDay: d => d, apTime: t => t, AP: {}, document: { getElementById: () => null } };
+  vm.createContext(sb);
+  ["packages.js", "today.js", "quote.js"].forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, "js", "apps", "jam", f), "utf8"), sb));
+  vm.runInContext("jqNew(); JQ.sel.pk.tv = 2; this.__q = jqView(); JT.open = 'list:L1'; this.__c = jtCust({ id: 'L1', name: 'Nags Head Pier', status: 'Lead', next: '2026-12-02', phone: '2524414200', email: 'info@nagsheadpier.com', notes: [{ text: 'cold email' }] }, 'list');", sb);
+  const q = sb.__q, c = sb.__c;
+  return q.indexOf("TV on the Wall|$279, $179 each more|2") >= 0 && q.indexOf("Menu Board Starter") >= 0 && q.indexOf("<strip 458>") >= 0 && q.indexOf("Homes") < q.indexOf("Businesses") && !/camera|lock|dimmer/i.test(q)
+    && c.indexOf("tel:2524414200") >= 0 && c.indexOf("sms:2524414200") >= 0 && c.indexOf("mailto:info@nagsheadpier.com") >= 0 && /class="warn">Next: 2026-12-02 \(overdue\)/.test(c) && c.indexOf("Log note") >= 0 && c.indexOf("Set next date") >= 0 && c.indexOf("+1 week") >= 0 && c.indexOf("cold email") >= 0;
+})());
+
+console.log("\n--- 9. jam: fixture → note, next, quote, book, pay → sync round-trip, zero loss ---");
+const jbase = jamFresh(); H = harness(clone(jbase));
+H.call("POST", "/api/app/jam/note", "tJam", { customerId: "jc1", noteId: "n_jam_000101", text: "walked the property" });
+H.call("POST", "/api/app/jam/next", "tJam", { customerId: "lead_salt", next: "2026-12-08" });
+H.call("POST", "/api/app/jam/quote", "tJam", jamQ({ customer: { id: "jc1", propertyId: "", address: "12 Sound Side Rd, Kill Devil Hills NC", newId: "c_jam_000009", newPropId: "p_jam_000009" }, sel: { pk: { menu: 2 }, miles: 25 } }));
+H.call("POST", "/api/app/jam/book", "tJam", { quoteId: "q_jam_000001", jobId: "j_jam_000001", date: soon, crew: ["u5"] });
+H.call("POST", "/api/app/jam/pay", "tJam", { quoteId: "q_jam_000001", payId: "pay_jam_000001", method: "cash", amount: 1295 + 795 });
+const jafter = H.store, jb4 = census(jbase), jaf = census(jafter);
+ok("every customer, property, quote, job and account in the fixture survives", Object.keys(jb4).every(k => jb4[k].every(id => (jaf[k] || []).indexOf(id) >= 0)), { jb4, jaf });
+ok("obx records untouched byte for byte; jam records the app didn't touch unchanged", Object.keys(jbase.obx).filter(k => Array.isArray(jbase.obx[k])).every(k => jbase.obx[k].every(r => same(r, (jafter.obx[k] || []).find(x => x.id === r.id)))) && ["customers", "properties", "quotes", "jobs"].every(k => jbase.jam[k].filter(r => !["jc1", "lead_salt"].includes(r.id)).every(r => same(r, jafter.jam[k].find(x => x.id === r.id)))));
+ok("new in jam: 1 quote ($2,090), 1 job, 1 income, 1 property; the lead's note kept + added", jaf["jam.quotes"].length === jb4["jam.quotes"].length + 1 && jaf["jam.jobs"].length === jb4["jam.jobs"].length + 1 && (jafter.jam.income || []).length === 1 && jafter.jam.quotes.find(q => q.id === "q_jam_000001").total === 2090 && jafter.jam.quotes.find(q => q.id === "q_jam_000001").paid && jafter.jam.customers.find(c => c.id === "lead_salt").notes === "From website form" && jafter.jam.customers.find(c => c.id === "jc1").notes.length === 1);
+const jrt = srv.mergeState(jafter, clone(jbase)), jpulled = srv.mergeState(jrt, {});
+ok("a stale phone pushing its old copy loses nothing the app wrote", Object.keys(jaf).every(k => jaf[k].every(id => (census(jpulled)[k] || []).indexOf(id) >= 0)) && jpulled.jam.customers.find(c => c.id === "lead_salt").next === "2026-12-08" && jpulled.jam.customers.find(c => c.id === "jc1").notes.length === 1 && jpulled.jam.quotes.find(q => q.id === "q_jam_000001").paid);
+ok("migrateStore (load) keeps every jam app record", (m => ["jam.quotes", "jam.jobs", "jam.income", "jam.customers", "jam.properties"].every(k => jaf[k].every(id => (census(m)[k] || []).indexOf(id) >= 0)))(srv.migrateStore(clone(jpulled))));
 
 console.log("\n" + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);
