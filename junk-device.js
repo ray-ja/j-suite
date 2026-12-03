@@ -16,7 +16,8 @@
    again (POST /api/junk/lock) and, with the track token, on that person's clock-out. Five wrong PINs lock that
    person on that tablet for 5 minutes. Owners can reset a PIN from Team -> Truck tablet.
 
-   GPS track: batches from the app's foreground service while someone is clocked in. Stored OUTSIDE data.json in
+   GPS track: the TRUCK's, from the app's foreground service while anyone is clocked in on this tablet; each point
+   lists who was on the clock then ({uid, tc}), so a handoff never puts miles on the wrong person. Stored OUTSIDE data.json in
    data-tracks/YYYY-MM-DD.jsonl (gitignored, capped per day), never synced. Read back by the super-admin only. */
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
 
@@ -172,7 +173,7 @@ function makeDevices(opts) {
     try { fs.mkdirSync(trackDir, { recursive: true, mode: 0o700 }); } catch (e) {}
     const f = path.join(trackDir, nyDay(nowMs) + ".jsonl");
     let size = 0; try { size = fs.statSync(f).size; } catch (e) {}
-    const lines = clean.map(p => JSON.stringify(Object.assign({ dev: meta.deviceId, uid: meta.userId, tc: meta.entryId || null }, p))).join("\n") + "\n";
+    const lines = clean.map(p => JSON.stringify(Object.assign({ dev: meta.deviceId, on: meta.on || [] }, p))).join("\n") + "\n";
     if (size + Buffer.byteLength(lines) > TRACK_DAY_CAP) return { error: "today's track is full", saved: 0 };
     fs.appendFileSync(f, lines, { mode: 0o600 });
     return { saved: clean.length, dropped: points.length - clean.length };

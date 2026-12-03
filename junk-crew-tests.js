@@ -279,13 +279,17 @@ function call(method, url, tok, body) {
   d = await dcall("POST", "/api/junk/track", DV(null, { "x-junk-person": PT }), { points: pts });
   const dayFile = path.join(TMP, "data-tracks", jc.nyDay(Date.now()) + ".jsonl");
   ok("track batch (the app sends the track token in its person header) saved to data-tracks/<day>.jsonl, bad points dropped", d.code === 200 && d.json.saved === 2 && d.json.dropped === 1 && fs.readFileSync(dayFile, "utf8").trim().split("\n").length === 2);
-  ok("each point carries device, person and the open clock entry", JSON.parse(fs.readFileSync(dayFile, "utf8").split("\n")[0]).uid === "pierce" && JSON.parse(fs.readFileSync(dayFile, "utf8").split("\n")[0]).tc === tcNew.id);
+  const p0 = JSON.parse(fs.readFileSync(dayFile, "utf8").split("\n")[0]);
+  ok("each point carries the device and everyone clocked in on it then (Pierce + the helper, with their clock entries)", p0.dev === devId && p0.on.length === 2 && p0.on.some(o => o.uid === "pierce" && o.tc === tcNew.id) && p0.on.some(o => o.uid === "helper1"));
   ok("the track never touches the synced store", !("tracks" in MEM.obx) && !JSON.stringify(MEM).includes("36.07,") && !MEM.obx.crewLog.some(l => l.act === "track"));
-  d = await dcall("POST", "/api/junk/track", DV(null, { "x-junk-person": "pierce" }), { points: pts });
-  ok("a bare person id can't post GPS", d.code === 403);
+  d = await dcall("GET", "/api/junk/today", DV(PS));
+  ok("/today on the tablet says who's on the truck", d.code === 200 && d.json.truck.on.map(o => o.id).sort().join() === "helper1,pierce" && d.json.truck.on.some(o => o.name === "Pierce"));
+  d = await dcall("POST", "/api/junk/track", { authorization: "Device nope", "x-junk-person": PT }, { points: pts });
+  ok("an unpaired/bad device token can't post GPS", d.code === 403);
   d = await unlock("chase", "4321", true); const CT = d.json.track;
   d = await dcall("POST", "/api/junk/track", DV(null, { "x-junk-person": CT }), { points: pts });
-  ok("track is refused for someone not clocked in (409 clockedOut)", d.code === 409 && d.json.clockedOut === true);
+  ok("the track is the truck's: Chase (not clocked in) handing the tablet over doesn't stop it while others are on", d.code === 200 && d.json.saved === 2);
+  ok("...and his points are still credited to who's actually on the clock", JSON.parse(fs.readFileSync(dayFile, "utf8").trim().split("\n").pop()).on.every(o => o.uid !== "chase"));
   d = await dcall("POST", "/api/junk/track", B("TCHASE"), { points: pts });
   ok("track posts come from the tablet only", d.code === 403);
   d = await dcall("GET", "/api/junk/track?day=" + jc.nyDay(Date.now()), B("TCHASE"));
@@ -293,7 +297,7 @@ function call(method, url, tok, body) {
   d = await dcall("GET", "/api/junk/track?day=" + jc.nyDay(Date.now()), DV(PS));
   ok("...the tablet can't read tracks either", d.code === 403);
   d = await dcall("GET", "/api/junk/track?day=" + jc.nyDay(Date.now()), B("TRAY"));
-  ok("Ray reads the day's track", d.code === 200 && d.json.points.length === 2);
+  ok("Ray reads the day's track", d.code === 200 && d.json.points.length === 4);
   /* wrong PINs: 5 → that person is locked for 5 minutes on this tablet */
   await unlock("ray", "9999", true);
   let wr = []; for (let i = 0; i < 4; i++) { d = await unlock("ray", "0000"); wr.push(d.code); }
@@ -319,9 +323,12 @@ function call(method, url, tok, body) {
   d = await dcall("GET", "/api/junk/today", DV(PS4));
   ok("...and ends that person's session", d.code === 403);
   d = await dcall("POST", "/api/junk/track", DV(null, { "x-junk-person": PT4 }), { points: pts });
-  ok("...and their GPS track token", d.code === 403);
+  ok("...after Pierce clocks out the truck track goes on under the helper only", d.code === 200 && JSON.parse(fs.readFileSync(dayFile, "utf8").trim().split("\n").pop()).on.map(o => o.uid).join() === "helper1");
   d = await dcall("GET", "/api/junk/today", DV(HS));
   ok("...but not anyone else's (the helper is still signed in)", d.code === 200 && d.json.me.id === "helper1");
+  d = await dcall("POST", "/api/junk/act", DV(HS), { act: "clockout" });
+  d = await dcall("POST", "/api/junk/track", DV(null, { "x-junk-person": CT }), { points: pts });
+  ok("nobody clocked in on the truck → track refused (409 clockedOut, the service stops)", d.code === 409 && d.json.clockedOut === true);
   /* owner reset */
   d = await dcall("GET", "/api/junk/pins", B("TCHASE"));
   ok("crew can't see or reset PINs", d.code === 403);
