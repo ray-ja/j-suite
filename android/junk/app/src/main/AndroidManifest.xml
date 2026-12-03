@@ -40,7 +40,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- as device owner the app pins itself as the HOME screen (kiosk + starts on boot) -->
+            <!-- with the kiosk lock ON the app pins itself as the HOME screen (adb KIOSK_ON) -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
@@ -73,6 +73,17 @@
         </receiver>
 
         <receiver android:name=".InstallReceiver" android:exported="false" />
+
+        <!-- kiosk lock switch (default OFF): only the adb shell holds WRITE_SECURE_SETTINGS, so only USB adb can flip it -->
+        <receiver
+            android:name=".KioskReceiver"
+            android:exported="true"
+            android:permission="android.permission.WRITE_SECURE_SETTINGS">
+            <intent-filter>
+                <action android:name="com.obxjunkco.crew.KIOSK_ON" />
+                <action android:name="com.obxjunkco.crew.KIOSK_OFF" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"

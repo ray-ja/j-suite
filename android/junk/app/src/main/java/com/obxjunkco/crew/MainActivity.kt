@@ -96,7 +96,7 @@ class MainActivity : Activity() {
     override fun onPause() { super.onPause(); pausedAt = SystemClock.elapsedRealtime() }
 
     @Deprecated("system back")
-    override fun onBackPressed() { if (web.canGoBack()) web.goBack() else if (!Kiosk.isOwner(this)) @Suppress("DEPRECATION") super.onBackPressed() }
+    override fun onBackPressed() { if (web.canGoBack()) web.goBack() else if (!Kiosk.locked(this)) @Suppress("DEPRECATION") super.onBackPressed() }
 
     private fun js(code: String) { main.post { web.evaluateJavascript(code, null) } }
     private fun reply(id: String, json: JSONObject?): Unit = js("window.jkNativeCb&&window.jkNativeCb(" + JSONObject.quote(id) + "," + JSONObject.quote(json?.toString() ?: "null") + ")")
