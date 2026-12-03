@@ -20,7 +20,8 @@ const https = require("https");
 const plaid = require("./plaid.js");
 const pubq = require("./pubquote.js");
 const junkCrew = require("./junk-crew.js");   // OBX Junk Co. crew app: GET /junk + /api/junk/* (append-only crewLog, never rewrites a job)
-const appsApi = require("./apps-api.js");   // spin-off apps (obx.html → /obx): tiny shells over /api/app/<app>/*, never the full store
+const appsApi = require("./apps-api.js");
+const RC = require("./js/apps/record-core.js");   // shared record builders: quoteIncome = js/40 syncQuoteIncome (one implementation)   // spin-off apps (obx.html → /obx): tiny shells over /api/app/<app>/*, never the full store
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
@@ -2353,6 +2354,28 @@ function webLeadNotify(store, org, name, service, phone, addr) {
   const built = ceoBuildMessage({ biz: org, to: owner.id, members: [owner.id], title: "Website leads", senderLabel: "Website", threadId: "thr_web_leads_" + org, body: body }, store);
   return { store: mergeState(store, { [built.biz]: { messages: built.records } }), threadId: built.threadId };
 }
+/* ⭐ WEBHOOK BOOKS THE INCOME (2026-12-03). A Stripe payment used to mark the quote paid but leave its inc_q_<id>
+   income unwritten until someone edited the quote in j-Suite or tapped "Re-sync income". After any webhook write to
+   quotes, rebuild each touched quote's income with record-core quoteIncome (= js/40 syncQuoteIncome, same id/fields/
+   amount; nothing netted) and merge it per-record LWW. Idempotent: fixed id, same fields on a replay, and a later
+   client syncQuoteIncome updates the same record in place. Pure over a store; exported for tests. */
+function quoteIncomeApply(store, org, quoteIds, now) {
+  now = +now || Date.now();
+  const slab = store && store[org]; if (!slab) return store;
+  const ctx = { now: now, today: RC.nyDay(now) }, recs = [];
+  (quoteIds || []).forEach(id => { const q = (slab.quotes || []).find(x => x && x.id === id); const inc = q ? RC.quoteIncome(slab, q, ctx) : null; if (inc) recs.push(inc); });
+  return recs.length ? mergeState(store, { [org]: { income: recs } }) : store;
+}
+/* webhook: a plain payment link / metadata.quoteId card payment paid the whole quote. Skips an already-paid quote. */
+function quoteCardPaidApply(store, org, q, amount, ref, now) {
+  now = +now || Date.now();
+  if (!q || q.paid) return { store: store, already: true };
+  const paidDate = new Date(now).toISOString().slice(0, 10);
+  const payments = Array.isArray(q.payments) ? q.payments.slice() : [];
+  if (!payments.some((p) => p && p.ref === ref)) payments.push({ id: "pay_stripe_" + String(ref).slice(-24), amount: amount, date: paidDate, method: "card", ref: ref, via: "stripe", createdAt: now });
+  const upd = Object.assign({}, q, { paid: true, paidDate: q.paidDate || paidDate, payments: payments, updatedAt: now });
+  return { store: quoteIncomeApply(mergeState(store, { [org]: { quotes: [upd] } }), org, [q.id], now), already: false };   // per-record LWW: only this quote + its income are asserted
+}
 /* ⭐ SCOPED PAY LINKS PAY OUT (2026-09-15). Every link the hosted invoice page mints carries metadata.scopeKey
    (q_<quoteId> · grp_<customerId>_<combinedAt> · acct_<customerId>), NOT a quoteId — so the webhook, which only
    knew stripeLinkId / metadata.quoteId, could never mark those payments. Christina Jamieson paid her $1,840
@@ -2405,7 +2428,7 @@ function quoteScopePaidApply(store, org, scopeKey, amountCents, ref, now) {
     upd.push(Object.assign({}, x, { payments: payments, paid: fully ? true : !!x.paid, paidDate: fully ? (x.paidDate || paidDate) : (x.paidDate || ""), updatedAt: now }));
   });
   if (!upd.length) return { store: store, quoteIds: [], already: true, unmatched: false };
-  let out = mergeState(store, { [org]: { quotes: upd } });
+  let out = quoteIncomeApply(mergeState(store, { [org]: { quotes: upd } }), org, upd.map(x => x.id), now);
   let threadId = null;
   try {
     const users = (out.users || []);
@@ -2915,7 +2938,7 @@ function ppInstallmentPaidApply(store, org, q, n, cents, ref) {
   if (!payments.some(p => p && p.ref === ref)) payments.push({ id: "pay_stripe_" + String(ref).slice(-24), amount: cents / 100, date: paidDate, method: "card", ref: ref, via: "stripe", installment: n, createdAt: now });
   const st = PP.ppStatus(plan, paidDate); const done = st.done;
   const upd = Object.assign({}, q, { plan: Object.assign(plan, { status: done ? "done" : plan.status }), payments, updatedAt: now }, done ? { paid: true, paidDate: q.paidDate || paidDate } : {});
-  let s2 = mergeState(store, { [org]: { quotes: [upd] } });
+  let s2 = quoteIncomeApply(mergeState(store, { [org]: { quotes: [upd] } }), org, [q.id], now);
   const cust = ((store[org] || {}).customers || []).find(c => c && c.id === q.customerId);
   const built = ceoBuildMessage({ biz: org, to: "", title: "Payment plans", senderLabel: "Pay over time", threadId: "thr_payplans", body: "💳 Paid: " + ((cust && cust.name) || q.cust || "customer") + ", payment " + n + " of " + plan.installments.length + ", " + PP.ppMoney(cents) + (done ? ". Plan complete, invoice marked paid." : ". " + PP.ppMoney(st.remainingCents) + " left.") }, s2);
   s2 = mergeState(s2, { [org]: { messages: built.records } });
@@ -5650,11 +5673,8 @@ const server = http.createServer((req, res) => {
               break;
             }
           } else if (matched && !matched.paid) {
-            const paidDate = new Date().toISOString().slice(0, 10);
-            const payments = Array.isArray(matched.payments) ? matched.payments.slice() : [];
-            if (!payments.some((p) => p && p.ref === obj.id)) payments.push({ id: "pay_stripe_" + String(obj.id).slice(-24), amount: amount, date: paidDate, method: "card", ref: obj.id, via: "stripe", createdAt: Date.now() });
-            const upd = Object.assign({}, matched, { paid: true, paidDate: matched.paidDate || paidDate, payments: payments, updatedAt: Date.now() });
-            saveStore(mergeState(store, { [matchedOrg]: { quotes: [upd] } }));   // per-record LWW merge → only this quote is asserted, everything else preserved
+            const r = quoteCardPaidApply(store, matchedOrg, matched, amount, obj.id, Date.now());   // marks paid + books inc_q_<id>
+            if (!r.already) saveStore(r.store);
           }
         } else if (ev && obj && obj.metadata && obj.metadata.scopeKey && ((ev.type === "checkout.session.completed" && obj.payment_status === "unpaid") || ev.type === "checkout.session.async_payment_failed")) {
           /* a bank debit started (processing) or bounced (clear) on a scoped link */
@@ -6926,4 +6946,4 @@ function sitePublishJob(siteId, page, who, n, label) {
   return job;
 }
 
-module.exports = { buyApifyPlan, buyApifyMap, buyApifyApply, BUY_APIFY, emailBodyBuild, escapeInvoiceBuild, escapeInvoiceRecord, escapeNextNum, escapePrevMonth, ESCAPE_RATE, projectSince, SYNC_SINCE_WINDOW_MS, sendJson, adsStatsAgg, adsStatsFromFile, stripePaidEvent, STRIPE_PAID_EVENTS, STRIPE_HOOK_EVENTS, quoteScopeMembers, quoteScopePendingApply, invPlanChooseApply, ppEmailBuild, ppDueAcross, ppInstallmentPaidApply, ppPageHTML, SITES, qboStateMake, qboStateOk, qboAuthUrl, qboYearRanges, QBO_REDIRECT, stripeKeyForKeys, invEmailBuild, webLeadNotify, quoteScopePaidApply, quoteDepositApply, quoteDepositPaidApply, quoteAcceptApply, quoteIsJunk, pubBizOf, JUNK_BIZ, invOptionsOf, heroMarkApply, heroMarkRead, heroMarkClamp, siteLinksOf, sitePageTree, siteScan, siteAnnotate, siteStripScripts, siteMergeText, siteApplyEdits, siteListPages, sitePageOk, aiOnce, aiSend, AI_HTTP_TIMEOUT_MS, RCPT_VISION_MAX_TOKENS, PERSONAL_TOOLS, capParsePersonalAction, remindersDue, reminderSweep, JOURNAL_EXTRACT_SYSTEM, callAnthropicSys, voiceVocab, orgAiFor, orgAiStatus, pubBizOf, auditDiff, mergeState, mergeColl, migrateStore, hoistJobLineItems, migrateBudgetBooks, migrateCustomJobs, sanitizeUserWrites, sanitizeMessageDeletes, sanitizeRegistryWrites, sanitizeCustomJobWrites, customJobIsFinance, customJobNeedsOwner, msgAdminInOrg, orgIdsOf, accountById, membershipsOfStore, orgsForUser, writerOwnsOrg, writerManagesOrg, roleManagesMembers, storedRoleInOrg, scopedIncoming, projectUsers, projectForUser, orgAiContext, orgAiScopedContext, callAnthropic, callAnthropicTask, capTodayContext, orgIsPersonal, orgBlobIds, orgExportBundle, orgImportApply, orgDeleteApply, orgExportToDisk, ORG_EXPORT_DIR, capPersonalContext, PERSONAL_COMPANION_SYSTEM, callAnthropicAssistant, capParseAction, CAP_TOOLS, rcptParseSuggestion, rcptVisionModel, resolveModel, AI_MODELS, AI_FN_DEFAULTS, callAnthropicVision, rcptOwnedByOrg, landParseSurvey, landVisionModel, landPhotoOwnedByOrg, callAnthropicVisionSys, callGeminiImage, SHOW_AFTER_PROMPT, crewBriefParse, verifyLogin, ceoSetReceipt, ceoSetCapRead, scryptHash, scryptVerify, isScrypt, maybeUpgradeHash, accountLocked, noteFailedLogin, clearFailedLogin, makeResetToken, consumeResetToken, makeInviteToken, consumeInviteToken, hashPw, hashPwFallback, accountByName, accountByEmail, verifyAccessJwt, rateCheck, visionRateCheck, clientIp, tokenExpired, TOKEN_TTL_MS, stripeForm, verifyStripeSig, deployKeyTarget, deployKeyValueOk, gadsParseClient, gadsCustomerIdOk, gadsCodeFromInput, gadsIngestOk, orgKeyNameOk, renderInvoicePage, invNoOf, invViewGate, invLogView, invAccountOf, invComboOf, srvDueOf, srvPaidOf, srvMatsOf, srvShortTitle, invPayScopeOf, invAcctScopeOf, invEnsureScopeLink, invEnsurePayLink, loadStore, saveStore, userByCalToken, buildIcs, jobsForUser, icsEscape, icsFold, ceoProjection, ceoTokenOk, ceoBuildMessage, ceoBuildProposal, pushNotify, pushWorthy, pushNotifyOwner, pushPeek, vapidJwt, noteActive, readBodyUtf8 };
+module.exports = { quoteIncomeApply, quoteCardPaidApply, buyApifyPlan, buyApifyMap, buyApifyApply, BUY_APIFY, emailBodyBuild, escapeInvoiceBuild, escapeInvoiceRecord, escapeNextNum, escapePrevMonth, ESCAPE_RATE, projectSince, SYNC_SINCE_WINDOW_MS, sendJson, adsStatsAgg, adsStatsFromFile, stripePaidEvent, STRIPE_PAID_EVENTS, STRIPE_HOOK_EVENTS, quoteScopeMembers, quoteScopePendingApply, invPlanChooseApply, ppEmailBuild, ppDueAcross, ppInstallmentPaidApply, ppPageHTML, SITES, qboStateMake, qboStateOk, qboAuthUrl, qboYearRanges, QBO_REDIRECT, stripeKeyForKeys, invEmailBuild, webLeadNotify, quoteScopePaidApply, quoteDepositApply, quoteDepositPaidApply, quoteAcceptApply, quoteIsJunk, pubBizOf, JUNK_BIZ, invOptionsOf, heroMarkApply, heroMarkRead, heroMarkClamp, siteLinksOf, sitePageTree, siteScan, siteAnnotate, siteStripScripts, siteMergeText, siteApplyEdits, siteListPages, sitePageOk, aiOnce, aiSend, AI_HTTP_TIMEOUT_MS, RCPT_VISION_MAX_TOKENS, PERSONAL_TOOLS, capParsePersonalAction, remindersDue, reminderSweep, JOURNAL_EXTRACT_SYSTEM, callAnthropicSys, voiceVocab, orgAiFor, orgAiStatus, pubBizOf, auditDiff, mergeState, mergeColl, migrateStore, hoistJobLineItems, migrateBudgetBooks, migrateCustomJobs, sanitizeUserWrites, sanitizeMessageDeletes, sanitizeRegistryWrites, sanitizeCustomJobWrites, customJobIsFinance, customJobNeedsOwner, msgAdminInOrg, orgIdsOf, accountById, membershipsOfStore, orgsForUser, writerOwnsOrg, writerManagesOrg, roleManagesMembers, storedRoleInOrg, scopedIncoming, projectUsers, projectForUser, orgAiContext, orgAiScopedContext, callAnthropic, callAnthropicTask, capTodayContext, orgIsPersonal, orgBlobIds, orgExportBundle, orgImportApply, orgDeleteApply, orgExportToDisk, ORG_EXPORT_DIR, capPersonalContext, PERSONAL_COMPANION_SYSTEM, callAnthropicAssistant, capParseAction, CAP_TOOLS, rcptParseSuggestion, rcptVisionModel, resolveModel, AI_MODELS, AI_FN_DEFAULTS, callAnthropicVision, rcptOwnedByOrg, landParseSurvey, landVisionModel, landPhotoOwnedByOrg, callAnthropicVisionSys, callGeminiImage, SHOW_AFTER_PROMPT, crewBriefParse, verifyLogin, ceoSetReceipt, ceoSetCapRead, scryptHash, scryptVerify, isScrypt, maybeUpgradeHash, accountLocked, noteFailedLogin, clearFailedLogin, makeResetToken, consumeResetToken, makeInviteToken, consumeInviteToken, hashPw, hashPwFallback, accountByName, accountByEmail, verifyAccessJwt, rateCheck, visionRateCheck, clientIp, tokenExpired, TOKEN_TTL_MS, stripeForm, verifyStripeSig, deployKeyTarget, deployKeyValueOk, gadsParseClient, gadsCustomerIdOk, gadsCodeFromInput, gadsIngestOk, orgKeyNameOk, renderInvoicePage, invNoOf, invViewGate, invLogView, invAccountOf, invComboOf, srvDueOf, srvPaidOf, srvMatsOf, srvShortTitle, invPayScopeOf, invAcctScopeOf, invEnsureScopeLink, invEnsurePayLink, loadStore, saveStore, userByCalToken, buildIcs, jobsForUser, icsEscape, icsFold, ceoProjection, ceoTokenOk, ceoBuildMessage, ceoBuildProposal, pushNotify, pushWorthy, pushNotifyOwner, pushPeek, vapidJwt, noteActive, readBodyUtf8 };
