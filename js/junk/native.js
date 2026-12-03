@@ -128,9 +128,10 @@ function jknChargeCard(j) {
   if (JK.draft) { JK.msg = "Save the price first."; return jkRender(); }
   var amt = parseFloat((document.getElementById("jk_amt") || {}).value), tip = parseFloat((document.getElementById("jk_tip") || {}).value) || 0;
   if (!(amt > 0)) { JK.msg = "Enter the amount."; return jkRender(); }
+  if (jkCardTipBlocked(tip)) return;
   if (!jkUnderOK(amt)) return;
   jknSquare(amt, "OBX Junk Co. · " + (j.customer || j.title)).then(function (r) {
-    if (r && r.ok) return jkDo({ act: "pay", method: "card", amount: amt, tip: tip, squareTx: r.txId || "" }).catch(function () {});
+    if (r && r.ok) return jkDo({ act: "pay", method: "card", amount: amt, tip: 0, squareTx: r.txId || "" }).catch(function () {});
     if (r && r.launched) { JK.msg = "Square is open: charge " + jkMoney(amt) + " there, then tap Record card."; return jkRender(); }
     JK.msg = "Square didn't take the payment" + (r && r.error ? ": " + r.error : "") + ". Nothing was recorded."; jkRender();
   });

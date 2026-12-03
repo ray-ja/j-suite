@@ -56,6 +56,9 @@ function jkFullNote(P) { var t = P && P.tiers.filter(function (x) { return x.k =
 /* paid less than the saved price: ask first (Ray sees it in the log either way) */
 function jkUnderOK(amt) { var j = jkJob(), due = j ? jkTotal(j) : 0; return !(amt < due) || confirm("That's " + jkMoney(due - amt) + " less than the price (" + jkMoney(due) + "). Ray will see it. Go ahead?"); }
 
+/* Ray: no tips on card. A tip is cash only, and only when the customer offers it. */
+function jkCardTipBlocked(tip) { if (!(tip > 0)) return false; JK.msg = "No tips on card. Tips are cash only: clear the tip box."; jkRender(); return true; }
+
 function jkPayHTML(j) {
   var pay = j.state.pay, total = jkTotal(j), h = '<h2>Payment · card or cash</h2><div class="card">';
   if (pay) return h + '<div class="big">' + jkMoney(pay.amount) + '</div><div class="chip ok">Paid by ' + jkEsc(pay.method) + ' · ' + jkTime(pay.ts) + (pay.tip ? " · tip " + jkMoney(pay.tip) + " (yours)" : "") + '</div></div>';
@@ -65,7 +68,7 @@ function jkPayHTML(j) {
   else h += '<a class="btn acc wide" style="margin-top:10px" href="intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.squareup;end">💳 Open Square</a>';
   h += '<div class="muted small" style="margin-top:6px">Charge ' + jkMoney(total) + ' in Square, then record it here. No checks.</div>';
   h += '<label for="jk_amt">Amount paid</label><input id="jk_amt" type="number" inputmode="decimal" step="0.01" value="' + total + '">';
-  h += '<label for="jk_tip">Tip (you keep all of it)</label><input id="jk_tip" type="number" inputmode="decimal" step="0.01" placeholder="0">';
+  h += '<label for="jk_tip">Cash tip, only if the customer offers (you keep all of it)</label><input id="jk_tip" type="number" inputmode="decimal" step="0.01" placeholder="0">';
   h += '<div class="grid2" style="margin-top:10px"><button class="btn" onclick="jkPay(\'card\')">Record card</button><button class="btn" onclick="jkPay(\'cash\')">Record cash 📷</button></div>';
   h += '<div class="muted small" style="margin-top:6px">Cash: you\'ll take a photo of the cash next to this screen before it saves.</div></div>';
   return h;
@@ -96,9 +99,10 @@ function jkPay(method) {
   if (JK.draft) { JK.msg = "Save the price first."; return jkRender(); }
   var amt = parseFloat((document.getElementById("jk_amt") || {}).value), tip = parseFloat((document.getElementById("jk_tip") || {}).value) || 0;
   if (!(amt > 0)) { JK.msg = "Enter the amount paid."; return jkRender(); }
+  if (method === "card" && jkCardTipBlocked(tip)) return;
   if (!jkUnderOK(amt)) return;
   if (!confirm("Record " + jkMoney(amt) + " paid by " + method + (tip ? " plus a " + jkMoney(tip) + " tip" : "") + "?")) return;
-  if (method === "card") return jkDo({ act: "pay", method: "card", amount: amt, tip: tip }).catch(function () {});
+  if (method === "card") return jkDo({ act: "pay", method: "card", amount: amt, tip: 0 }).catch(function () {});
   jkPickPhoto().then(function (id) { return jkDo({ act: "photo", key: "cash", photoId: id }).then(function () { return jkDo({ act: "pay", method: "cash", amount: amt, tip: tip, cashPhotoId: id }); }); }).catch(function (e) { if (e.message !== "No photo") { JK.msg = e.message; jkRender(); } });
 }
 function jkDone() {
