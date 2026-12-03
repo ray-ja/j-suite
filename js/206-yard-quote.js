@@ -14,8 +14,9 @@
 
 if (typeof window === "undefined") { var window = {}; }   // node test shim
 
-/* ⭐ PRICES — the one block to change (Ray may move big yard to $550). */
+/* ⭐ PRICES — the one block to change. */
 const YQ_PRICES = {
+  leafLight: 195,     // small yard, light leaves, up to 1/4 trailer (lowest leaf tier)
   leafSmall: 350,     // up to 1/4 acre, up to 1/2 trailer
   leafBig: 550,       // up to 1/2 acre, 1 trailer
   extraLoad: 275,     // each extra trailer load of leaves
@@ -29,6 +30,7 @@ const YQ_PRICES = {
 /* hard-cost assumptions: disposal pounds + trailer fraction per unit */
 const YQ_LEAF_LOAD_LBS = 2250;   // 250 cu ft trailer × ~9 lb/cu ft loose leaves ≈ 1.1 ton
 const YQ_WEIGHTS = {
+  leafLight: { lbs: 562.5, load: 0.25, stream: "veg" },
   leafSmall: { lbs: 1125, load: 0.5, stream: "veg" },
   leafBig:   { lbs: 2250, load: 1,   stream: "veg" },
   extraLoad: { lbs: 2250, load: 1,   stream: "veg" },
@@ -38,6 +40,13 @@ const YQ_WEIGHTS = {
   hedgeFt:   { lbs: 8,    load: 1 / 150, stream: "veg" }
 };
 const YQ_VEG_TON = 75, YQ_CD_TON = 90, YQ_MILE = 0.725, YQ_DUMP_RT = 14, YQ_FLOOR = 0.35, YQ_MILES_DEF = 20;
+
+/* the leaf tiers, cheapest first: both pickers (this file + js/apps/obx/quote.js) draw their tiles from this */
+const YQ_LEAF = [
+  { k: "light", key: "leafLight", label: "Light leaves", sub: "small yard", name: "Light leaf cleanup (small yard, light leaves)" },
+  { k: "small", key: "leafSmall", label: "Small yard", sub: "≤ ¼ acre", name: "Leaf cleanup, small yard (up to 1/4 acre)" },
+  { k: "big", key: "leafBig", label: "Big yard", sub: "≤ ½ acre", name: "Leaf cleanup, large yard (up to 1/2 acre)" }
+];
 
 function yqR2(n) { return Math.round((+n || 0) * 100) / 100; }
 function yqDump(w) { return yqR2(w.lbs / 2000 * (w.stream === "cd" ? YQ_CD_TON : YQ_VEG_TON)); }
@@ -53,8 +62,7 @@ function yqCalc(yq) {
     lines.push({ key: key, name: name, price: price, qty: qty, cost: unitCost });
     if (w) { lbs += w.lbs * (wq || 1) * qty; load += w.load * (wq || 1) * qty; }
   }
-  if (yq.leaf === "small") add("leafSmall", "Leaf cleanup, small yard (up to 1/4 acre)", P.leafSmall, 1, W.leafSmall);
-  if (yq.leaf === "big") add("leafBig", "Leaf cleanup, large yard (up to 1/2 acre)", P.leafBig, 1, W.leafBig);
+  YQ_LEAF.forEach(t => { if (yq.leaf === t.k) add(t.key, t.name, P[t.key], 1, W[t.key]); });
   add("extraLoad", "Extra trailer load of leaves", P.extraLoad, n("extraLoads"), W.extraLoad);
   const trees = n("trees");
   if (trees) add("treeFirst", "Small tree removal and haul-away", P.treeFirst, 1, W.tree);
@@ -152,8 +160,8 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
     h += '</div>';
 
     /* packages */
-    h += '<div class="card"><div style="font-weight:800;margin-bottom:6px">Leaf cleanup</div><div class="row" style="gap:8px">'
-      + [["small", "Small yard", "≤ ¼ acre", P.leafSmall], ["big", "Big yard", "≤ ½ acre", P.leafBig]].map(o =>
+    h += '<div class="card"><div style="font-weight:800;margin-bottom:6px">Leaf cleanup</div><div class="row" style="gap:8px;flex-wrap:wrap">'
+      + YQ_LEAF.map(t => [t.k, t.label, t.sub, P[t.key]]).map(o =>
         '<button class="btn ' + (yq.leaf === o[0] ? "acc" : "ghost") + ' grow" style="min-height:64px;font-size:16px;line-height:1.2" onclick="yqLeaf(\'' + o[0] + '\')">'
         + (yq.leaf === o[0] ? "✓ " : "") + o[1] + '<br><b>' + $(o[3]) + '</b> <span style="font-size:12px;opacity:.8">' + o[2] + '</span></button>').join("")
       + '</div>'
@@ -191,5 +199,5 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { yqCalc: yqCalc, yqItems: yqItems, YQ_PRICES: YQ_PRICES, YQ_WEIGHTS: YQ_WEIGHTS, YQ_DUMP_RT: YQ_DUMP_RT, YQ_MILES_DEF: YQ_MILES_DEF };
+  module.exports = { yqCalc: yqCalc, YQ_LEAF: YQ_LEAF, yqItems: yqItems, YQ_PRICES: YQ_PRICES, YQ_WEIGHTS: YQ_WEIGHTS, YQ_DUMP_RT: YQ_DUMP_RT, YQ_MILES_DEF: YQ_MILES_DEF };
 }

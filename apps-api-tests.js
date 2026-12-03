@@ -121,6 +121,14 @@ ok("customer search finds by name and by phone digits", H.call("GET", "/api/app/
 ok("a client org id is ignored (writes land in obx, not jam)", (() => { const r = H.call("POST", "/api/app/obx/quote", "tOwner", quoteBody({ org: "jam" })); return r.code === 200 && H.store.obx.quotes.some(q => q.id === "q_app_000001") && !H.store.jam.quotes.some(q => q.id === "q_app_000001"); })());
 ok("cost/margin go to owner/admin, never to a crew role", (() => { const q = H.store.obx.quotes.find(x => x.id === "q_app_000001"); return "margin" in H.api.quoteView(H.store, H.store.obx, q, "admin") && !("cost" in H.api.quoteView(H.store, H.store.obx, q, "crew")) && !("margin" in H.api.quoteView(H.store, H.store.obx, q, "crew")); })());
 
+ok("light leaf cleanup ($195) prices through the app route from js/206", (() => { const h = harness(fresh()), r = h.call("POST", "/api/app/obx/quote", "tOwner", quoteBody({ sel: { leaf: "light", miles: 10 } })); const q = h.store.obx.quotes.find(x => x.id === "q_app_000001"); return r.code === 200 && r.j.quote.total === 195 && q.items.length === 1 && q.items[0].name === "Light leaf cleanup (small yard, light leaves)"; })());
+ok("the OBX quote screen shows the light tile first ($195), then small, then big", (() => {
+  const sb = { window: {}, YQ_PRICES: yard.YQ_PRICES, YQ_LEAF: yard.YQ_LEAF, YQ_MILES_DEF: yard.YQ_MILES_DEF, apMoney: n => "$" + n, apStep: () => "", apCacheGet: () => null, apCacheSet() {}, apId: k => k + "1", apEsc: x => String(x) };
+  vm.createContext(sb); vm.runInContext(fs.readFileSync(path.join(__dirname, "js", "apps", "obx", "quote.js"), "utf8") + ";OQ={kind:'yard',sel:{leaf:'',custom:[]}};this.__h=oqYardView();", sb);
+  const h = sb.__h, i = [h.indexOf("Light leaves"), h.indexOf("Small yard"), h.indexOf("Big yard")];
+  return i[0] >= 0 && i[0] < i[1] && i[1] < i[2] && h.indexOf("$195") > i[0] && h.indexOf("$195") < i[1];
+})());
+
 console.log("\n--- 3. replays never duplicate ---");
 H = harness(fresh());
 const q1 = H.call("POST", "/api/app/obx/quote", "tOwner", quoteBody());

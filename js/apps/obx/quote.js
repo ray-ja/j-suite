@@ -55,7 +55,7 @@ function oqCalc() {
 function oqYardView() {
   var s = OQ.sel, P = YQ_PRICES, cu = s.custom[0] || { desc: "", price: "" };
   return '<div class="card"><b>Leaf cleanup</b><div class="row two">'
-    + [["small", "Small yard", "≤ ¼ acre", P.leafSmall], ["big", "Big yard", "≤ ½ acre", P.leafBig]].map(function (o) {
+    + YQ_LEAF.map(function (t) { return [t.k, t.label, t.sub, P[t.key]]; }).map(function (o) {
       return '<button class="tile' + (s.leaf === o[0] ? " on" : "") + '" onclick="oqSet(\'leaf\',OQ.sel.leaf===\'' + o[0] + '\'?\'\':\'' + o[0] + '\')">' + o[1] + '<br><b>' + apMoney(o[3]) + '</b> <small>' + o[2] + '</small></button>';
     }).join("") + '</div>'
     + apStep("Extra trailer load", apMoney(P.extraLoad) + " each", s.extraLoads, "oqBump('extraLoads',-1)", "oqBump('extraLoads',1)")

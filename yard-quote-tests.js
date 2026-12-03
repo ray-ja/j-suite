@@ -3,9 +3,13 @@ const y = require("./js/206-yard-quote.js");
 let pass = 0, fail = 0;
 function ok(n, c, got) { if (c) { pass++; console.log("  ✓ " + n); } else { fail++; console.log("  ✗ " + n + "  got " + JSON.stringify(got)); } }
 const P = y.YQ_PRICES;
-ok("prices per Ray 2026-12-03", P.leafSmall === 350 && P.leafBig === 550 && P.extraLoad === 275 && P.treeFirst === 175 && P.treeExtra === 100 && P.rental === 375 && P.sweep === 150 && P.hedgePerFt === 3 && P.hedgeMin === 75, P);
+ok("prices per Ray 2026-12-03 (light leaf $195)", P.leafLight === 195 && P.leafSmall === 350 && P.leafBig === 550 && P.extraLoad === 275 && P.treeFirst === 175 && P.treeExtra === 100 && P.rental === 375 && P.sweep === 150 && P.hedgePerFt === 3 && P.hedgeMin === 75, P);
 const e = y.yqCalc({});
 ok("nothing picked → $0, no cost, no lines", e.price === 0 && e.cost === 0 && e.lines.length === 0, e);
+ok("leaf tiers cheapest first: light, small, big", y.YQ_LEAF.map(t => t.k).join() === "light,small,big" && y.YQ_LEAF.every((t, i, a) => !i || P[a[i - 1].key] < P[t.key]), y.YQ_LEAF);
+const lt = y.yqCalc({ leaf: "light", miles: 20 });
+ok("light leaf cleanup = $195, one line with the package name", lt.price === 195 && lt.lines.length === 1 && lt.lines[0].name === "Light leaf cleanup (small yard, light leaves)" && lt.lines[0].key === "leafLight", lt);
+ok("light leaf: 1/4 trailer (562.5 lb at $75/ton = $21.09), one dump run, over the 35% floor", lt.dumpFee === 21.09 && lt.runs === 1 && lt.miles === 34 && !lt.underFloor, lt);
 const s = y.yqCalc({ leaf: "small", miles: 20 });
 ok("small yard = $350", s.price === 350, s);
 ok("small yard disposal: 1,125 lb leaves at $75/ton = $42.19 (every pound billable)", s.dumpFee === 42.19, s);
