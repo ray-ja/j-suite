@@ -1,4 +1,4 @@
-# Jamieson Networks (jamiesonautomation.com) — 301s for pages removed in the 2026-08 scope cut
+# Jamieson Automation (jamiesonautomation.com) — 301s for pages removed in the 2026-08 scope cut
 # (no security cameras, smart locks, alarms, or smart-home category — see Ray's decided scope).
 # Cloudflare Pages: targets are EXTENSIONLESS (Pages serves foo.html at /foo and canonicalizes
 # /foo.html -> /foo). Never put a REAL page on the left side — that loops.
@@ -18,3 +18,7 @@
 /poe-vs-wifi-cameras-obx                      /blog       301
 /smart-thermostats-coastal-rentals.html       /blog       301
 /smart-thermostats-coastal-rentals            /blog       301
+
+# 2026-12: permanent LED lighting removed from this site
+/led-lighting.html                             /services   301
+/led-lighting                                  /services   301
