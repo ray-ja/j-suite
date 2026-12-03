@@ -65,6 +65,17 @@ list.forEach(rel => {
   ok(rel + " — on disk + allowlisted");
 });
 
+// ---- 3b) the spin-off app shells (obx.html …): every asset served, and the shell route is mounted ----
+const { APPS } = require("./apps-api.js");
+Object.keys(APPS).forEach(app => {
+  const shell = APPS[app].shell, ah = fs.readFileSync(path.join(__dirname, shell), "utf8"), refs = new Set(); let mm;
+  const re2 = /<(?:script|link)[^>]*\b(?:src|href)\s*=\s*["']([^"']+)["']/gi;
+  while ((mm = re2.exec(ah))) if (isLocal(mm[1])) refs.add(mm[1].split("?")[0].replace(/^\/+/, ""));
+  refs.forEach(rel => { if (serverWouldServe(rel)) ok(shell + " → " + rel + " — on disk + allowlisted"); else bad(shell + " references '" + rel + "' but the server would NOT serve it"); });
+});
+{ const ss = fs.readFileSync(path.join(__dirname, "sync-server.js"), "utf8");
+  if (/APPS\.shellApp\(req\.url\)\) return APPS\.serveShell/.test(ss) && ss.indexOf('"/api/app/"') >= 0) ok("sync-server mounts the app shells + /api/app/*"); else bad("sync-server.js no longer mounts apps-api (shells or /api/app/*)"); }
+
 // ---- 4) drift guard: the mirror above must match the server's real okFile/okDir source ----
 const serverSrc = fs.readFileSync(path.join(__dirname, "sync-server.js"), "utf8");
 okFile.forEach(f => {

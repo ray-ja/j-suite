@@ -20,6 +20,7 @@ const https = require("https");
 const plaid = require("./plaid.js");
 const pubq = require("./pubquote.js");
 const junkCrew = require("./junk-crew.js");   // OBX Junk Co. crew app: GET /junk + /api/junk/* (append-only crewLog, never rewrites a job)
+const appsApi = require("./apps-api.js");   // spin-off apps (obx.html → /obx): tiny shells over /api/app/<app>/*, never the full store
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
@@ -4119,6 +4120,7 @@ if (require.main === module) {
 }
 
 const JUNK = junkCrew.make({ root: __dirname, dataFile: FILE, build: BUILD, loadStore: () => loadStore(), saveStore: (x) => saveStore(x), mergeState: (a, b) => mergeState(a, b), userForToken: (t) => userForToken(t), ceoBuildMessage: (p, s) => ceoBuildMessage(p, s), pushNotify: (s, b, t, u) => pushNotify(s, b, t, u), readBodyUtf8: (r, l, cb) => readBodyUtf8(r, l, cb) });
+const APPS = appsApi.make({ root: __dirname, build: BUILD, loadStore: () => loadStore(), saveStore: (x) => saveStore(x), mergeState: (a, b) => mergeState(a, b), userTokenRec: (t) => userTokenRec(t), readBodyUtf8: (r, l, cb) => readBodyUtf8(r, l, cb), junkCrew: junkCrew });
 const server = http.createServer((req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
@@ -4130,6 +4132,9 @@ const server = http.createServer((req, res) => {
   if (req.method === "GET" && ["/junk", "/junk/"].indexOf(req.url.split("?")[0]) >= 0) return JUNK.serveShell(req, res);
   if (req.method === "GET" && /^\/junk\/app\.(apk|json)$/.test(req.url.split("?")[0])) return JUNK.serveDist(req, res);   // the truck tablet's Android app + its self-update feed (android-dist/)
   if (req.url.split("?")[0].indexOf("/api/junk/") === 0) return JUNK.handle(req, res);
+  // spin-off apps (apps-api.js): GET /obx → obx.html; /api/app/<app>/* → owner/admin-scoped routes. Never the full store.
+  if (req.method === "GET" && APPS.shellApp(req.url)) return APPS.serveShell(req, res, APPS.shellApp(req.url));
+  if (req.url.split("?")[0].indexOf("/api/app/") === 0) return APPS.handle(req, res);
 
   // serve the app itself so any device on the network can load it
   if (req.method === "GET" && ["/", "/index.html", "/app"].indexOf(req.url.split("?")[0]) >= 0) {   // match the PATH (ignore ?query, e.g. /?reset=TOKEN)

@@ -191,5 +191,5 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { yqCalc: yqCalc, yqItems: yqItems, YQ_PRICES: YQ_PRICES, YQ_WEIGHTS: YQ_WEIGHTS };
+  module.exports = { yqCalc: yqCalc, yqItems: yqItems, YQ_PRICES: YQ_PRICES, YQ_WEIGHTS: YQ_WEIGHTS, YQ_DUMP_RT: YQ_DUMP_RT, YQ_MILES_DEF: YQ_MILES_DEF };
 }
