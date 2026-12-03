@@ -122,6 +122,12 @@ ok("a client org id is ignored (writes land in obx, not jam)", (() => { const r 
 ok("cost/margin go to owner/admin, never to a crew role", (() => { const q = H.store.obx.quotes.find(x => x.id === "q_app_000001"); return "margin" in H.api.quoteView(H.store, H.store.obx, q, "admin") && !("cost" in H.api.quoteView(H.store, H.store.obx, q, "crew")) && !("margin" in H.api.quoteView(H.store, H.store.obx, q, "crew")); })());
 
 ok("light leaf cleanup ($195) prices through the app route from js/206", (() => { const h = harness(fresh()), r = h.call("POST", "/api/app/obx/quote", "tOwner", quoteBody({ sel: { leaf: "light", miles: 10 } })); const q = h.store.obx.quotes.find(x => x.id === "q_app_000001"); return r.code === 200 && r.j.quote.total === 195 && q.items.length === 1 && q.items[0].name === "Light leaf cleanup (small yard, light leaves)"; })());
+ok("gutter cleaning (200 ft = $250) prices through the app route from js/206", (() => { const h = harness(fresh()), r = h.call("POST", "/api/app/obx/quote", "tOwner", quoteBody({ sel: { gutterFt: 200, miles: 10 } })); const q = h.store.obx.quotes.find(x => x.id === "q_app_000001"); return r.code === 200 && r.j.quote.total === 250 && q.items.length === 1 && q.items[0].name === "Gutter cleaning (one-story, ground level), 200 ft, debris bagged and hauled"; })());
+ok("the OBX quote screen offers gutter cleaning with a feet input", (() => {
+  const sb = { window: {}, YQ_PRICES: yard.YQ_PRICES, YQ_LEAF: yard.YQ_LEAF, YQ_MILES_DEF: yard.YQ_MILES_DEF, apMoney: n => "$" + n, apStep: () => "", apCacheGet: () => null, apCacheSet() {}, apId: k => k + "1", apEsc: x => String(x) };
+  vm.createContext(sb); vm.runInContext(fs.readFileSync(path.join(__dirname, "js", "apps", "obx", "quote.js"), "utf8") + ";OQ={kind:'yard',sel:{leaf:'',gutterFt:150,custom:[]}};this.__h=oqYardView();", sb);
+  const h = sb.__h; return h.indexOf("Gutter cleaning") >= 0 && h.indexOf("$150 up to 120 ft") >= 0 && h.indexOf("$1.25/ft over") >= 0 && /value="150"[^>]*oqNum\('gutterFt'/.test(h);
+})());
 ok("the OBX quote screen shows the light tile first ($195), then small, then big", (() => {
   const sb = { window: {}, YQ_PRICES: yard.YQ_PRICES, YQ_LEAF: yard.YQ_LEAF, YQ_MILES_DEF: yard.YQ_MILES_DEF, apMoney: n => "$" + n, apStep: () => "", apCacheGet: () => null, apCacheSet() {}, apId: k => k + "1", apEsc: x => String(x) };
   vm.createContext(sb); vm.runInContext(fs.readFileSync(path.join(__dirname, "js", "apps", "obx", "quote.js"), "utf8") + ";OQ={kind:'yard',sel:{leaf:'',custom:[]}};this.__h=oqYardView();", sb);

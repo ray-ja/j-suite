@@ -2,7 +2,7 @@
 const y = require("./js/206-yard-quote.js");
 let pass = 0, fail = 0;
 function ok(n, c, got) { if (c) { pass++; console.log("  ✓ " + n); } else { fail++; console.log("  ✗ " + n + "  got " + JSON.stringify(got)); } }
-const P = y.YQ_PRICES;
+const P = y.YQ_PRICES, yqR2 = n => Math.round(n * 100) / 100;
 ok("prices per Ray 2026-12-03 (light leaf $195)", P.leafLight === 195 && P.leafSmall === 350 && P.leafBig === 550 && P.extraLoad === 275 && P.treeFirst === 175 && P.treeExtra === 100 && P.rental === 375 && P.sweep === 150 && P.hedgePerFt === 3 && P.hedgeMin === 75, P);
 const e = y.yqCalc({});
 ok("nothing picked → $0, no cost, no lines", e.price === 0 && e.cost === 0 && e.lines.length === 0, e);
@@ -22,6 +22,17 @@ const t = y.yqCalc({ trees: 3 });
 ok("3 trees = 175 + 2×100", t.price === 375 && t.lines.length === 2 && t.lines[1].qty === 2, t.lines);
 ok("hedge 10 ft hits the $75 minimum", y.yqCalc({ hedgeFt: 10 }).price === 75);
 ok("hedge 40 ft = $120", y.yqCalc({ hedgeFt: 40 }).price === 120);
+ok("gutter prices: $150 up to 120 ft, $1.25/ft over", P.gutterBase === 150 && P.gutterBaseFt === 120 && P.gutterPerFt === 1.25, P);
+const g1 = y.yqCalc({ gutterFt: 80, miles: 20 });
+ok("gutter 80 ft = $150 flat, customer line says bagged and hauled", g1.price === 150 && g1.lines.length === 1 && g1.lines[0].key === "gutter" && g1.lines[0].name === "Gutter cleaning (one-story, ground level), 80 ft, debris bagged and hauled", g1);
+ok("gutter 120 ft = $150 (base covers 120)", y.yqCalc({ gutterFt: 120 }).price === 150);
+ok("gutter 200 ft = 150 + 80 × 1.25 = $250", y.yqCalc({ gutterFt: 200 }).price === 250);
+ok("gutter 121 ft = $151.25", y.yqCalc({ gutterFt: 121 }).price === 151.25);
+const g2 = y.yqCalc({ gutterFt: 120, miles: 20 });
+ok("gutter cost: 120 lb veg at $75/ton = $4.50 + 1 dump run mileage, no labor, over floor", g2.dumpFee === 4.5 && g2.runs === 1 && g2.miles === 34 && g2.cost === yqR2(4.5 + 34 * 0.725) && !g2.underFloor, g2);
+ok("gutter 0 / blank / negative → no line", y.yqCalc({ gutterFt: 0 }).lines.length === 0 && y.yqCalc({ gutterFt: "" }).lines.length === 0 && y.yqCalc({ gutterFt: -50 }).lines.length === 0);
+const gi = y.yqItems(y.yqCalc({ leaf: "small", gutterFt: 150 }));
+ok("gutter rides along with leaves as its own quote item ($187.50)", gi.length === 2 && gi[1].price === 187.5 && gi[1].qty === 1 && gi[1].bandKey === "yard", gi);
 ok("lot sweep × 4 visits = $600", y.yqCalc({ sweep: 4 }).price === 600);
 ok("rental refresh = $375", y.yqCalc({ rental: 1 }).price === 375);
 const c = y.yqCalc({ custom: [{ desc: "Gutter scoop", price: 90 }, { desc: "", price: 50 }, { desc: "no price" }] });
