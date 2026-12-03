@@ -41,7 +41,8 @@ function jknLock() {
 /* the foreground tracking service runs while the picked person is clocked in (it keeps its own copy of who) */
 function jknTracking() {
   if (!JKN.on || !JK.data || !JK.person) return;
-  try { window.JunkNative.setTracking(JK.data.clock ? "1" : "", JK.person.trk || ""); } catch (e) {}   // the GPS service carries the person's track token, not a bare id
+  var on = JK.data.truck && JK.data.truck.on && JK.data.truck.on.length;   // the TRUCK is tracked while anyone is clocked in on this tablet
+  try { window.JunkNative.setTracking(on ? "1" : "", JK.person.trk || "truck"); } catch (e) {}   // the GPS service carries the person's track token, not a bare id
 }
 
 /* ---- screens: pair the tablet, then Who's working? ---- */

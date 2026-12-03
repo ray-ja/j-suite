@@ -2,7 +2,7 @@
 function jkGo(v, id) { JK.view = v; JK.jobId = id || null; JK.draft = null; JK.msg = ""; jkRender(); window.scrollTo(0, 0); }
 
 /* what the crew is told about location: in the Android app the truck is tracked while clocked in; in a browser only actions are stamped */
-function jkLocNote() { return typeof JKN !== "undefined" && JKN.on ? "The truck's location is tracked while you're clocked in." : "Location is saved with clock and job actions."; }
+function jkLocNote() { return typeof JKN !== "undefined" && JKN.on ? "The truck's location is tracked while anyone is clocked in." : "Location is saved with clock and job actions."; }
 
 function jkLoginHTML() {
   return '<h1>Crew sign-in</h1><div class="card"><label for="jk_u">Username</label><input id="jk_u" autocomplete="username" autocapitalize="none">' +
