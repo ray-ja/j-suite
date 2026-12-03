@@ -8,6 +8,7 @@ function apLoadView() {
   if (!AP.tok) return apRender();
   if (AP.view === "today") return otLoad().then(apRender, apFail);
   if (AP.view === "quote") return qpLoad(AP.arg);
+  if (AP.view === "pay") { apRender(); return prLoad().then(apRender, apFail); }
   if (AP.view === "new" && !(OT.data && OT.data.junk)) return otLoad().then(apRender, apRender);
   apRender();
 }
@@ -16,7 +17,8 @@ function apFail(e) { AP.err = e.message; apRender(); }
 function apRender() {
   if (!AP.tok) { VIEW.innerHTML = oaLoginView(); document.getElementById("tabs").hidden = true; return; }
   document.getElementById("tabs").hidden = false;
-  ["today", "custs", "new"].forEach(function (k) { var b = document.getElementById("tab_" + k); if (b) b.className = AP.view === k ? "on" : ""; });
+  var pb = document.getElementById("tab_pay"); if (pb) pb.hidden = !(AP.me && AP.me.role === "owner");   // owner only (the server refuses anyone else)
+  ["today", "custs", "new", "pay"].forEach(function (k) { var b = document.getElementById("tab_" + k); if (b) b.className = AP.view === k ? "on" : ""; });
   var ob = apOutbox(), h = "";
   if (AP.err) h += '<div class="note bad" onclick="AP.err=\'\';apRender()">' + apEsc(AP.err) + ' ✕</div>';
   if (AP.msg) h += '<div class="note" onclick="AP.msg=\'\';apRender()">' + apEsc(AP.msg) + ' ✕</div>';
@@ -25,6 +27,7 @@ function apRender() {
   else if (AP.view === "custs") h += otCustsView();
   else if (AP.view === "new") h += oqView();
   else if (AP.view === "quote") h += qpView();
+  else if (AP.view === "pay") h += prView();
   VIEW.innerHTML = h;
 }
 

@@ -13,9 +13,10 @@
    payments are appended, and a paid quote books its inc_q_<id> income here (the main app does the same on save). */
 const fs = require("fs"), path = require("path");
 const RC = require("./js/apps/record-core.js");
+const PAYRUN = require("./payrun-engine.js");
 
 const APPS = {
-  obx: { org: "obx", shell: "obx.html", kinds: ["yard", "junk"], kindErr: "pick Yard or Junk" },
+  obx: { org: "obx", shell: "obx.html", kinds: ["yard", "junk"], kindErr: "pick Yard or Junk", payrun: true },
   jam: { org: "jam", shell: "jam.html", kinds: ["pkg"], kindErr: "pick a package" }
 };
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -221,12 +222,64 @@ function make(ctx) {
       res.end(buf.toString("utf8").replace(/((?:src|href)=")((?:js|assets)\/[^"?]+\.(?:js|css))(")/g, "$1/$2?b=" + (ctx.build || "") + "$3"));
     });
   }
+  /* --- the Friday PAYOUT RUN (owner only): the main app's own pay engine, run headless in a child node
+     (payrun-engine.js → js/207). Approve & record writes disbursements + marks fronted expenses reimbursed;
+     ids are stable per day, so a re-tap changes nothing. It never moves money. --- */
+  const PR_DISB = /^disb_(?:(payout|reimb)_(\d{8})_[a-z0-9]{1,20}|payrun_tax_(\d{8}))$/;
+  const PR_COLLS = ["jobExpenses", "jobMaterials", "expenses"];
+  function payrunRecords(store, a, built, now) {
+    const slab = store[a.org] || {}, ymd = RC.nyDay(now).replace(/-/g, ""), have = new Set((slab.disbursements || []).filter(x => x && !x.deleted).map(x => x.id));
+    if (have.has("disb_payrun_tax_" + ymd)) return { already: true, records: {} };
+    const out = { disbursements: [] }, reimb = {}, memberOk = id => (store.users || []).some(u => u && !u.kind && u.id === id);
+    for (const s of (built.settle || [])) {
+      if (PR_COLLS.indexOf(s.coll) < 0) return { code: 409, error: "Numbers changed. Reload." };
+      const r = (slab[s.coll] || []).find(x => x && x.id === s.id);
+      if (!r || r.deleted || r.reimbursedAt || (r.paidBy || r.memberId) !== s.memberId) return { code: 409, error: "Numbers changed. Reload." };
+      (out[s.coll] = out[s.coll] || []).push(Object.assign({}, r, { reimbursedAt: now, updatedAt: now, editedBy: a.acct.id, editedAt: now }));
+      reimb[s.memberId] = (reimb[s.memberId] || 0) + Math.round((+r.amount || 0) * 100);
+    }
+    for (const d of (built.disbursements || [])) {
+      const m = PR_DISB.exec(String(d.id || "")); if (!m || (m[2] || m[3]) !== ymd) return { code: 409, error: "Reload and try again." };
+      const type = m[1] || "reserve", amt = +d.amount;
+      if (d.type !== type || !(amt >= 0 && amt < 100000) || (type !== "reserve" && !memberOk(d.memberId))) return { code: 409, error: "Reload and try again." };
+      if (type === "reimb" && Math.round(amt * 100) !== reimb[d.memberId]) return { code: 409, error: "Numbers changed. Reload." };
+      if (have.has(d.id)) continue;
+      out.disbursements.push(Object.assign({}, d, { amount: RC.r2(amt), updatedAt: now, createdAt: now, editedBy: a.acct.id, editedAt: now }));
+    }
+    return { records: out };
+  }
+  function payrunRoute(req, res, a, now) {
+    if (ctx.clock) now = ctx.clock();   // tests pin the day
+    if (!APPS[a.app].payrun) return J(res, 404, { error: "not found" });
+    if (a.role !== "owner") return J(res, 403, { error: "Owners only." });
+    const day = RC.nyDay(now), send = (store) => PAYRUN.runChild(store, a.org, "build", { today: day }, (e, b) => e ? J(res, 500, { error: "Payout run failed: " + e.message }) : J(res, 200, b));
+    if (req.method === "GET") return send(a.store);
+    if (req.method !== "POST") return J(res, 404, { error: "not found" });
+    return ctx.readBodyUtf8(req, 1e4, (body) => {
+      let p; try { p = JSON.parse(body || "{}"); } catch (e) { return J(res, 400, { error: "bad json" }); }
+      const store = ctx.loadStore(), t = ctx.clock ? ctx.clock() : Date.now();
+      if (p.remind != null) {   // the Friday 8 AM reminder flag, on the org's financeConfig doc (js/40 finCfg)
+        const ex = ((store[a.org] || {}).docs || []).find(x => x && x.id === "financeConfig");
+        const doc = Object.assign({ id: "financeConfig", text: "", adminMemberId: "" }, ex || {}, { payrunRemind: !!p.remind, updatedAt: t, editedBy: a.acct.id, editedAt: t });
+        try { return send(commit(store, a.org, { docs: [doc] })); } catch (e) { return J(res, 500, { error: "save failed" }); }
+      }
+      const hold = (Array.isArray(p.hold) ? p.hold : []).filter(x => typeof x === "string" && /^[A-Za-z0-9_-]{1,48}$/.test(x)).slice(0, 50);   // people not paid this week
+      PAYRUN.runChild(store, a.org, "records", { today: RC.nyDay(t), actorId: a.acct.id, now: t, hold: hold }, (e, r) => {
+        if (e) return J(res, 500, { error: "Payout run failed: " + e.message });
+        const fresh = ctx.loadStore(), built = payrunRecords(fresh, a, r.records || {}, t);   // re-read: nothing slipped in while the engine ran
+        if (built.error) return J(res, built.code, { error: built.error });
+        let merged; try { merged = commit(fresh, a.org, built.records); } catch (e2) { return J(res, 500, { error: "save failed" }); }
+        send(merged);
+      });
+    });
+  }
   function shellApp(url) { const m = /^\/([a-z]+)\/?$/.exec(url.split("?")[0]); return m && APPS[m[1]] ? m[1] : null; }
   function handle(req, res) {
     const m = /^\/api\/app\/([a-z]+)\/([a-z]+)$/.exec(req.url.split("?")[0]);
     if (!m || !APPS[m[1]]) return J(res, 404, { error: "not found" });
     const app = m[1], route = m[2], now = Date.now();
     const a = auth(req, app); if (a.error) return J(res, a.code, { error: a.error, relogin: !!a.relogin });
+    if (route === "payrun") return payrunRoute(req, res, a, now);
     if (req.method === "GET" && route === "today") return J(res, 200, today(a, now));
     if (req.method === "GET" && route === "customers") { const sp = new URL(req.url, "http://x").searchParams; return J(res, 200, customers(a, sp.get("q"), sp.get("leads") === "1")); }
     if (req.method === "GET" && route === "quote") {
@@ -249,7 +302,7 @@ function make(ctx) {
     }
     return J(res, 404, { error: "not found" });
   }
-  return { handle: handle, serveShell: serveShell, shellApp: shellApp, auth: auth, today: today, customers: customers, writes: WRITES, junkPricing: junkPricing, quoteView: quoteView, jamPackages: jamPk };
+  return { handle: handle, serveShell: serveShell, shellApp: shellApp, auth: auth, today: today, customers: customers, writes: WRITES, payrunRecords: payrunRecords, junkPricing: junkPricing, quoteView: quoteView, jamPackages: jamPk };
 }
 
 module.exports = { make, APPS };

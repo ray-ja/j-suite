@@ -171,7 +171,7 @@ function finGeneralLedger(){
     ((typeof plMaterials === "function") ? plMaterials(j) : (j.materials || [])).forEach(m => { if (!m || m.deleted) return; const amt = finCents(m.amount); if (!amt) return; push(m.date || j.date, "Materials · " + (j.title || ""), [{ acct: "Expense: materials (pass-through)", dr: amt, cr: 0 }, { acct: creditFor(m), dr: 0, cr: amt }]); });
   });
   (typeof actDisb === "function" ? actDisb() : []).forEach(x => {
-    const amt = finCents(x.amount); if (!amt) return;
+    const amt = finCents(x.amount); if (!amt || x.type === "reserve") return;   // reserve = checking → tax-reserve account (js/207): cash moving between our own accounts, not a journal entry
     const map = { payout: "Wages / labor", reimb: "Expense reimbursements", tax: "Income tax paid", draw: "Owner draw", salestax: "Sales tax payable" };
     push(x.date, map[x.type] || x.type || "Disbursement", [{ acct: map[x.type] || "Other", dr: amt, cr: 0 }, { acct: "Cash", dr: 0, cr: amt }]);
   });
@@ -299,7 +299,7 @@ function rFinCash(){
 
   const disb = (typeof actDisb === "function" ? actDisb() : []).slice().sort((x, y) => (x.date < y.date ? 1 : -1)).slice(0, 12);
   if (disb.length) h += `<div class="secthd"><h2>Recent</h2></div><div class="card">` + disb.map(d => {
-    const lbl = d.type === "tax" ? "🏦 Tax payment" : d.type === "salestax" ? "🧾 Sales tax remittance" : d.type === "payout" ? ("👷 Payout" + (d.memberId ? " · " + finName(d.memberId) : "")) : d.type === "reimb" ? ("💳 Reimbursement" + (d.memberId ? " · " + finName(d.memberId) : "")) : "🏢 Owner draw";
+    const lbl = d.type === "tax" ? "🏦 Tax payment" : d.type === "salestax" ? "🧾 Sales tax remittance" : d.type === "payout" ? ("👷 Payout" + (d.memberId ? " · " + finName(d.memberId) : "")) : d.type === "reimb" ? ("💳 Reimbursement" + (d.memberId ? " · " + finName(d.memberId) : "")) : d.type === "reserve" ? "🏦 Moved to tax reserve" : "🏢 Owner draw";
     return `<div class="li" onclick="recordDisbursement('${d.type}','${d.id}')" style="cursor:pointer"><div class="grow"><div class="nm">${money(d.amount)} <span class="sub" style="font-weight:400">${esc(lbl)}</span></div><div class="sub">${fmtDate(d.date)}${d.note ? " · " + esc(d.note) : ""}</div></div></div>`;
   }).join("") + `</div>`;
   return h;
@@ -313,7 +313,7 @@ window.recordDisbursement = function(type, id, presetMember){
   /* "reimb" (2026-09-27): money handed to a member for expenses they fronted. NOT pay: the engine leaves it out of
      "owed for work" (byType("payout") only) and the cash math already counted the expense when it was recorded,
      so recording it as a payout double-counted it and showed Pierce "overpaid". */
-  const title = t0 === "tax" ? "Tax payment" : t0 === "salestax" ? "Sales tax remittance" : t0 === "payout" ? "Payout paid" : t0 === "reimb" ? "Reimbursement paid" : "Owner draw";
+  const title = t0 === "tax" ? "Tax payment" : t0 === "salestax" ? "Sales tax remittance" : t0 === "payout" ? "Payout paid" : t0 === "reimb" ? "Reimbursement paid" : t0 === "reserve" ? "Move to tax reserve" : "Owner draw";
   modal((ex ? "Edit " : "Record ") + title, `
     <div class="row" style="gap:8px"><div class="grow"><label>Amount ($)</label><input id="db_amt" type="number" inputmode="decimal" value="${ex ? ex.amount : ""}"></div>
       <div class="grow"><label>Date</label><input id="db_date" type="date" value="${ex ? ex.date : today()}"></div></div>

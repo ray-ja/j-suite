@@ -3527,7 +3527,7 @@ function ceoProjection(store, opts) {
       (((store[b] || {}).income) || []).forEach(e => { if (e && !e.deleted) _inc += (+e.amount || 0); });
       (((store[b] || {}).expenses) || []).forEach(e => { if (e && !e.deleted) _exp += (+e.amount || 0); });
       (((store[b] || {}).jobs) || []).forEach(j => { if (j && !j.deleted) (j.expenses || []).forEach(x => { if (x && !x.deleted) _exp += (+x.amount || 0); }); });
-      (((store[b] || {}).disbursements) || []).forEach(d => { if (d && !d.deleted) { const a = (+d.amount || 0); if (d.type === "tax") _taxD += a; else if (d.type === "payout") _payD += a; else _drawD += a; } });
+      (((store[b] || {}).disbursements) || []).forEach(d => { if (d && !d.deleted) { const a = (+d.amount || 0); if (d.type === "tax") _taxD += a; else if (d.type === "payout") _payD += a; else if (d.type !== "reserve") _drawD += a; } });
     });
     finance.cashOnHand = Math.round((_inc - _exp - _taxD - _payD - _drawD) * 100) / 100;
     finance.taxReserveBalance = Math.round((_inc * 0.25 - _taxD) * 100) / 100;
