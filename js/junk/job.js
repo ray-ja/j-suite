@@ -32,6 +32,7 @@ function jkJobHTML(j) {
   h += jkPriceHTML(j) + jkPayHTML(j);
   // done
   h += '<h2>Finish</h2>' + (s.done ? '<button class="btn done wide" disabled>✅ Done ' + jkTime(s.done.ts) + '</button>' : '<button class="btn acc wide" onclick="jkDone()">✅ Job done</button>');
+  h += typeof jkSendHTML === "function" ? jkSendHTML(j) : "";
   return h;
 }
 
