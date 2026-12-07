@@ -65,6 +65,7 @@ function jkNewHTML() {
   // when + who
   h += '<h2>When</h2><div class="grid2"><div><label for="nj_d">Day</label><input id="nj_d" type="date" value="' + jkEsc(f.date) + '" oninput="jkNjSet(\'date\',this.value)"></div>' +
     '<div><label for="nj_t">Time (optional)</label><input id="nj_t" type="time" value="' + jkEsc(f.time) + '" oninput="jkNjSet(\'time\',this.value)"></div></div>';
+  h += '<label for="nj_x">Notes for the crew (optional)</label><textarea id="nj_x" maxlength="1000" placeholder="Where the pile is, gate code, heavy items" oninput="jkNjSet(\'notes\',this.value)">' + jkEsc(f.notes) + '</textarea>';
   if ((JK_OWNER.crew || []).length) {
     h += '<h2>Who\'s going</h2><div class="card">';
     JK_OWNER.crew.forEach(function (c) {
@@ -138,7 +139,7 @@ function jkNjSave() {
   var sel = { tier: f.tier, crew: f.crewN, xloads: f.xloads, adders: f.adders };
   // the ids and op tokens are made once per form, so "Try again" after a dropped signal replays instead of doubling
   jkFetch("POST", "/api/app/obx/quote", { id: f.qid, op: f.opQ, kind: "junk", sel: sel, customer: cu })
-    .then(function (j) { return jkFetch("POST", "/api/app/obx/book", { quoteId: j.quote.id, jobId: f.jid, date: f.date, time: f.time || undefined, crew: f.crewIds, op: f.opB }); })
+    .then(function (j) { return jkFetch("POST", "/api/app/obx/book", { quoteId: j.quote.id, jobId: f.jid, date: f.date, time: f.time || undefined, crew: f.crewIds, notes: f.notes.trim() || undefined, op: f.opB }); })
     .then(function (j) {
       var who = (f.cust ? f.cust.name : f.name.trim()), q = j.quote || {};
       JK_NJ = null; jkGo("list"); JK.msg = "Saved: " + who + ", " + jkMoney(q.total != null ? q.total : 0) + " on " + f.date + ".";

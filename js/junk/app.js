@@ -66,7 +66,7 @@ function jkRender() {
   if (!JK.data) { v.innerHTML = '<p class="muted pad">Loading…</p>' + (JK.msg ? '<p class="err pad">' + jkEsc(JK.msg) + '</p><button class="btn wide" onclick="jkRefresh()">Try again</button>' : ""); return; }
   hb.style.display = ""; hb.onclick = jkHelpOpen;
   var j = JK.view === "job" ? jkJob() : null;
-  var msg = JK.msg ? '<p class="' + (/^Sent/.test(JK.msg) ? "chip ok" : "err") + '">' + jkEsc(JK.msg) + '</p>' : "";
+  var msg = JK.msg ? '<p class="' + (/^(Sent|Saved)/.test(JK.msg) ? "chip ok" : "err") + '">' + jkEsc(JK.msg) + '</p>' : "";
   v.innerHTML = msg + (JK.view === "new" ? jkNewHTML() : j ? jkJobHTML(j) : jkListHTML());
   jkClockPill();
 }
