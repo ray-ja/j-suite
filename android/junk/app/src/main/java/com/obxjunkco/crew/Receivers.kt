@@ -13,6 +13,9 @@ class AdminReceiver : DeviceAdminReceiver()
 /** Truck power on → open the app (as device owner it is also the HOME screen, so this is a backup). */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) try {   // updated: clear the "update ready"/"allow updates" notices
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager; nm.cancel(2); nm.cancel(3)
+        } catch (e: Exception) {}
         try {
             ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Exception) { Log.w("JunkBoot", "start: ${e.message}") }
@@ -26,8 +29,16 @@ class InstallReceiver : BroadcastReceiver() {
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             @Suppress("DEPRECATION")
             val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-            if (confirm != null) ctx.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } else Log.i("JunkUpdate", "install status $status ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: ""}")
+            if (confirm != null) {
+                confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                // the notification works even when the app is in the background (Android 10+ blocks starting the prompt from here)
+                Updater.notify(ctx, 3, "OBX Junk Co. update ready", "Tap to install the new version.", android.app.PendingIntent.getActivity(ctx, 3, confirm, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT))
+                try { ctx.startActivity(confirm) } catch (e: Exception) { Log.i("JunkUpdate", "prompt deferred to the notification: ${e.message}") }
+            }
+        } else {
+            if (status == PackageInstaller.STATUS_SUCCESS) try { (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).cancel(3) } catch (e: Exception) {}
+            Log.i("JunkUpdate", "install status $status ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: ""}")
+        }
     }
 }
 

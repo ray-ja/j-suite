@@ -24,8 +24,8 @@ android {
         applicationId = "com.obxjunkco.crew"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 11
+        versionName = "1.5.5"
         buildConfigField("String", "BASE_URL", "\"$baseUrl\"")
         buildConfigField("String", "SQUARE_CLIENT_ID", "\"$squareClientId\"")
     }
