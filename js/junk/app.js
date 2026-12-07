@@ -20,7 +20,7 @@ function jkListHTML() {
   h += typeof jkNewBtnHTML === "function" ? jkNewBtnHTML() + jkSavedHTML() : "";
   if (!d.jobs.length) h += '<div class="card" style="margin-top:12px">No jobs on the schedule today. Ray adds them in j-Suite.</div>';
   d.jobs.forEach(function (j) {
-    var s = j.state.status || {}, chip = j.state.pay ? '<span class="chip ok">Paid</span>' : s.done ? '<span class="chip ok">Done</span>' : s.started ? '<span class="chip warn">Working</span>' : s.arrived ? '<span class="chip warn">On site</span>' : (j.date < d.day ? '<span class="chip warn">From ' + jkEsc(j.date) + '</span>' : "");
+    var s = j.state.status || {}, pc = typeof jkPaidChip === "function" ? jkPaidChip(j) : "", chip = pc ? pc : j.state.pay ? '<span class="chip ok">Paid</span>' : s.done ? '<span class="chip ok">Done</span>' : s.started ? '<span class="chip warn">Working</span>' : s.arrived ? '<span class="chip warn">On site</span>' : (j.date < d.day ? '<span class="chip warn">From ' + jkEsc(j.date) + '</span>' : "");
     h += '<button class="card job" style="margin-top:10px" onclick="jkGo(\'job\',\'' + jkEsc(j.id) + '\')"><div class="row"><span class="t grow">' + jkEsc(j.customer || j.title) + '</span>' + chip + '</div>' +
       '<div class="muted">' + (j.time ? jkEsc(j.time) + " · " : "") + jkEsc(j.address || "") + '</div><div class="muted small">' + jkEsc(j.title) + '</div>' + (j.keep && j.keep.length ? '<span class="chip warn">♻️ Keep ' + j.keep.length + ' for resale</span>' : "") + '</button>';
   });

@@ -30,6 +30,7 @@ function jkJobHTML(j) {
   });
   h += '</div>';
   h += jkPriceHTML(j) + jkPayHTML(j);
+  if (typeof jkMyPayHTML === "function") h += jkMyPayHTML(j) + jkPayoutsHTML(j);
   // done
   h += '<h2>Finish</h2>' + (s.done ? '<button class="btn done wide" disabled>✅ Done ' + jkTime(s.done.ts) + '</button>' : '<button class="btn acc wide" onclick="jkDone()">✅ Job done</button>');
   h += typeof jkSendHTML === "function" ? jkSendHTML(j) : "";
@@ -63,6 +64,8 @@ function jkCardTipBlocked(tip) { if (!(tip > 0)) return false; JK.msg = "No tips
 
 function jkPayHTML(j) {
   var pay = j.state.pay, total = jkTotal(j), h = '<h2>Payment · card or cash</h2><div class="card">';
+  var pd = typeof jkPaidOf === "function" ? jkPaidOf(j) : null;
+  if (!pay && pd && pd.paid) return '<h2>Payment</h2>' + jkPaidHTML(j);   // paid off site (the invoice link or j-Suite)
   if (pay) return h + '<div class="big">' + jkMoney(pay.amount) + '</div><div class="chip ok">Paid by ' + jkEsc(pay.method) + ' · ' + jkTime(pay.ts) + (pay.tip ? " · tip " + jkMoney(pay.tip) + " (yours)" : "") + '</div></div>';
   h += '<div class="muted">Amount due</div><div class="big">' + jkMoney(total) + '</div>';
   if (JK.draft) h += '<div class="chip warn">Save the price first</div>';

@@ -13,11 +13,11 @@ function jkNjDay() { return new Intl.DateTimeFormat("en-CA", { timeZone: "Americ
 
 /* once per sign-in: may this login add jobs? Only in a browser with a user login (the tablet uses a device token). */
 function jkOwnerCheck() {
-  if (JK_OWNER !== null || !JK.tok) return;   // a browser or Ray's phone in owner mode; never the tablet (no login there)
-  JK_OWNER = false;
-  jkFetch("GET", "/api/app/junk/today").then(function (j) {
-    if (j && j.junk && j.junk.tiers) { JK_OWNER = { P: j.junk, crew: j.crew || [] }; if (JK.view === "list") jkRender(); }
-  }, function () { JK_OWNER = false; });
+  if (JK_OWNER === false || !JK.tok) return;   // a browser or Ray's phone in owner mode; never the tablet (no login there)
+  var first = JK_OWNER === null; if (first) JK_OWNER = false;
+  jkFetch("GET", "/api/app/junk/today").then(function (j) {   // first: may this login add jobs? after that: fresh split + paid status
+    if (j && j.junk && j.junk.tiers) { JK_OWNER = { P: j.junk, crew: j.crew || [], jobs: typeof jkOwnerJobs === "function" ? jkOwnerJobs(j) : {} }; if (JK.view !== "new") jkRender(); }
+  }, function () { if (first) JK_OWNER = false; });
 }
 function jkNewBtnHTML() { return JK_OWNER ? '<button class="btn acc wide" style="margin-top:12px" onclick="jkNewOpen()">＋ New job</button>' : ""; }
 
