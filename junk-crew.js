@@ -149,7 +149,7 @@ function custTexts(store, q, c) {
   const amt = q ? money((q.finalPrice || q.total || 0)) : "";
   return { firstName: first, invoiceUrl: inv, reviewUrl: rev,
     invoiceText: inv ? hi + "thanks for having us out today. Here's your invoice for " + amt + ": " + inv : "",
-    reviewText: rev ? "Hi " + (first || "there") + " — thanks again for having us out! If we did right by you, a quick review really helps our small crew: " + rev : "" };   // same words as j-Suite's job page (js/61)
+    reviewText: rev ? "Hi " + (first || "there") + ", thanks again for having us out! If we did right by you, a quick review really helps our small crew: " + rev : "" };   // js/61's words, no em dash (Ray's rule)
 }
 function jobView(store, j, logs) {
   const slab = store[ORG] || {};

@@ -318,7 +318,7 @@ function rJobPage(j) {
       const ph = cu && String(cu.phone || "").replace(/[^\d+]/g, "");
       if (!ph) return;
       const first = ((cu.name || "").trim().split(/\s+/)[0]) || "there";
-      const body = encodeURIComponent("Hi " + first + " — thanks again for having us out! If we did right by you, a quick review really helps our small crew: " + org.reviewLink);
+      const body = encodeURIComponent("Hi " + first + ", thanks again for having us out! If we did right by you, a quick review really helps our small crew: " + org.reviewLink);
       h += `<a class="btn acc" style="width:100%;margin:8px 0 0;display:block;text-align:center" href="sms:${ph}?&body=${body}">⭐ Text the review ask</a>`;
     } catch (e) {}
   })();
