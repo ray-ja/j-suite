@@ -1,8 +1,8 @@
 /* OBX Junk Co. — "+ New job" for Ray (owners/admins only, Ray 2026-12-07). Signed in on a phone browser with his own
    login, never on the truck tablet. Reuses the /obx app's API (apps-api.js), which already refuses crew and tablet logins:
-   GET /api/app/obx/today (junk prices + crew roster), GET /api/app/obx/customers?q=, POST /api/app/obx/quote, POST /api/app/obx/book.
+   GET /api/app/junk/today (junk prices + crew roster), GET /api/app/junk/customers?q=, POST /api/app/junk/quote, POST /api/app/junk/book.
    This screen is only an interface (Ray, 2026-12-07: "j-Suite is the single source of truth"): the lines, the drive and the
-   total all come from POST /api/app/obx/preview, and the saved quote is priced by the same server code. No math here. */
+   total all come from POST /api/app/junk/preview, and the saved quote is priced by the same server code. No math here. */
 var JK_NJ = null;          // the form being filled in
 var JK_OWNER = null;
 var JK_SAVED = null;       // the last job saved: {who, total, url} → the invoice link to hand the customer       // null = not checked yet · {P, crew} = owner · false = not an owner (no button)
@@ -15,7 +15,7 @@ function jkNjDay() { return new Intl.DateTimeFormat("en-CA", { timeZone: "Americ
 function jkOwnerCheck() {
   if (JK_OWNER !== null || !JK.tok || (typeof JKN !== "undefined" && JKN.on)) return;
   JK_OWNER = false;
-  jkFetch("GET", "/api/app/obx/today").then(function (j) {
+  jkFetch("GET", "/api/app/junk/today").then(function (j) {
     if (j && j.junk && j.junk.tiers) { JK_OWNER = { P: j.junk, crew: j.crew || [] }; if (JK.view === "list") jkRender(); }
   }, function () { JK_OWNER = false; });
 }
@@ -100,7 +100,7 @@ function jkNjFind(q) {
   clearTimeout(JK_NJ_T); q = String(q || "").trim();
   if (q.length < 3) { JK_NJ.found = []; var el0 = document.getElementById("nj_found"); if (el0) el0.innerHTML = ""; return; }
   JK_NJ_T = setTimeout(function () {
-    jkFetch("GET", "/api/app/obx/customers?q=" + encodeURIComponent(q)).then(function (j) {
+    jkFetch("GET", "/api/app/junk/customers?q=" + encodeURIComponent(q)).then(function (j) {
       if (!JK_NJ || JK_NJ.cust) return;
       JK_NJ.found = (j.customers || []).slice(0, 4);
       var el = document.getElementById("nj_found"); if (el) el.innerHTML = jkNjFoundHTML();
@@ -133,7 +133,7 @@ function jkNjPrevSoon() { clearTimeout(JK_NJ_PT); JK_NJ_PT = setTimeout(jkNjPrev
 function jkNjPrevNow() {
   var f = JK_NJ; clearTimeout(JK_NJ_PT); if (!f || !f.tier) return;
   var n = ++JK_NJ_PN; f.prevSt = "busy"; jkNjPaint();
-  jkFetch("POST", "/api/app/obx/preview", { kind: "junk", sel: jkNjSel(), customer: jkNjCust(), keep: jkNjKeepList() }).then(function (j) {
+  jkFetch("POST", "/api/app/junk/preview", { kind: "junk", sel: jkNjSel(), customer: jkNjCust(), keep: jkNjKeepList() }).then(function (j) {
     if (JK_NJ !== f || n !== JK_NJ_PN) return;   // a newer preview is on its way
     f.prev = j; f.prevSt = "ok"; jkNjPaint();
   }, function (e) { if (JK_NJ !== f || n !== JK_NJ_PN) return; f.prev = null; f.prevSt = "err:" + e.message; jkNjPaint(); });
@@ -168,8 +168,8 @@ function jkNjSave() {
     : { name: f.name.trim(), phone: f.phone.trim(), address: f.address.trim(), newId: f.cid, newPropId: f.pid };
   var sel = { tier: f.tier, crew: f.crewN, xloads: f.xloads, adders: f.adders };
   // the ids and op tokens are made once per form, so "Try again" after a dropped signal replays instead of doubling
-  jkFetch("POST", "/api/app/obx/quote", { id: f.qid, op: f.opQ, kind: "junk", sel: sel, customer: cu, keep: jkNjKeepList() })
-    .then(function (j) { f.qv = j.quote; return jkFetch("POST", "/api/app/obx/book", { quoteId: j.quote.id, jobId: f.jid, date: f.date, time: f.time || undefined, crew: f.crewIds, notes: f.notes.trim() || undefined, op: f.opB }); })
+  jkFetch("POST", "/api/app/junk/quote", { id: f.qid, op: f.opQ, kind: "junk", sel: sel, customer: cu, keep: jkNjKeepList() })
+    .then(function (j) { f.qv = j.quote; return jkFetch("POST", "/api/app/junk/book", { quoteId: j.quote.id, jobId: f.jid, date: f.date, time: f.time || undefined, crew: f.crewIds, notes: f.notes.trim() || undefined, op: f.opB }); })
     .then(function (j) {
       var who = (f.cust ? f.cust.name : f.name.trim()), q = j.quote || {};
       JK_SAVED = { who: who, total: q.total, url: q.invoiceUrl || (f.qv && f.qv.invoiceUrl) || "" };
