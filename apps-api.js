@@ -18,8 +18,20 @@ const DRIVE = require("./drive-lookup.js");
 
 const APPS = {
   obx: { org: "obx", shell: "obx.html", kinds: ["yard", "junk"], kindErr: "pick Yard or Junk", payrun: true },
-  jam: { org: "jam", shell: "jam.html", kinds: ["pkg"], kindErr: "pick a package" }
+  jam: { org: "jam", shell: "jam.html", kinds: ["pkg"], kindErr: "pick a package" },
+  /* OBX Junk Co. (Ray 12/7: "concrete barriers… you shouldn't even be able to make an OBX Lot Solutions invoice"): the junk screens'
+     owner API. Same org (obx) and records, but SCOPED: only junk quotes, the jobs booked from them, and customers who have a junk
+     quote or no quote yet. No shell here (/junk is junk-crew.js); no payrun. */
+  junk: { org: "obx", shell: null, kinds: ["junk"], kindErr: "junk only", scope: "junk" }
 };
+/* scope guards for a scoped app (APPS.junk): what it may see and touch. Unscoped apps see everything in their org. */
+function mineQ(app, q) { const sc = APPS[app].scope; return !sc || !!(q && q.kind === sc); }
+function mineC(app, slab, c) {
+  const sc = APPS[app].scope; if (!sc) return true; if (!c) return false;
+  const qs = ((slab && slab.quotes) || []).filter(q => q && !q.deleted && q.customerId === c.id);
+  return !qs.length || qs.some(q => q.kind === sc);
+}
+function mineJ(app, slab, j) { if (!APPS[app].scope) return true; const q = j && j.quoteId ? ((slab && slab.quotes) || []).find(x => x && x.id === j.quoteId) : null; return mineQ(app, q); }
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ID_RE = /^[A-Za-z0-9_-]{6,48}$/;
 const MANAGER_ROLES = ["owner", "admin"];
@@ -85,7 +97,7 @@ function make(ctx) {
   function today(a, now) {
     const slab = a.store[a.org] || {}, day = RC.nyDay(now), end = RC.nyDay(now + 6 * 864e5), weekAgo = RC.nyDay(now - 7 * 864e5);
     const logs = slab.crewLog || [];
-    const jobs = (slab.jobs || []).filter(j => j && !j.deleted).filter(j => {
+    const jobs = (slab.jobs || []).filter(j => j && !j.deleted && mineJ(a.app, slab, j)).filter(j => {
       const days = [j.date].concat(Array.isArray(j.workDays) ? j.workDays : []).filter(Boolean);
       return days.some(d => d >= day && d <= end) || (!j.done && days.some(d => d < day && d >= weekAgo));
     }).sort((x, y) => String(x.date + (x.time || "")).localeCompare(String(y.date + (y.time || "")))).map(j => {
@@ -97,9 +109,9 @@ function make(ctx) {
         truck: { arrived: !!st.status.arrived, started: !!st.status.started, done: !!st.status.done, pay: st.pay ? { method: st.pay.method, amount: st.pay.amount, by: st.pay.by } : null } };
     });
     const since = RC.nyDay(now - 45 * 864e5);
-    const open = (slab.quotes || []).filter(q => q && !q.deleted && !q.accepted && !q.paid && String(q.date || "") >= since)
+    const open = (slab.quotes || []).filter(q => q && !q.deleted && mineQ(a.app, q) && !q.accepted && !q.paid && String(q.date || "") >= since)
       .sort((x, y) => (y.updatedAt || 0) - (x.updatedAt || 0)).slice(0, 20).map(q => quoteView(a.store, slab, q, a.role));
-    const due = (slab.customers || []).filter(c => c && !c.deleted && c.status === "Lead" && DAY_RE.test(String(c.next || "")) && c.next <= end)
+    const due = (slab.customers || []).filter(c => c && !c.deleted && mineC(a.app, slab, c) && c.status === "Lead" && DAY_RE.test(String(c.next || "")) && c.next <= end)
       .sort((x, y) => String(x.next).localeCompare(String(y.next))).slice(0, 30).map(custView);
     const out = { ok: true, me: { id: a.acct.id, name: a.acct.name || a.acct.username || "", role: a.role }, day: day, jobs: jobs, openQuotes: open, leadsDue: due, crew: roster(a.store, a.org), mileRate: mileRate };
     if (APPS[a.app].kinds.indexOf("junk") >= 0) out.junk = junkPricing();
@@ -118,7 +130,7 @@ function make(ctx) {
   function customers(a, qstr, leads) {
     const slab = a.store[a.org] || {}, q = String(qstr || "").trim().toLowerCase(), digits = q.replace(/\D/g, "");
     const props = (slab.properties || []).filter(p => p && !p.deleted);
-    let list = (slab.customers || []).filter(c => c && !c.deleted);
+    let list = (slab.customers || []).filter(c => c && !c.deleted && mineC(a.app, slab, c));
     if (leads) list = list.filter(c => c.status === "Lead");
     if (q) list = list.filter(c => {
       const hay = [c.name, c.company, c.address, c.town, c.email].concat(props.filter(p => (p.customerIds || []).indexOf(c.id) >= 0).map(p => p.address)).join(" ").toLowerCase();
@@ -172,6 +184,8 @@ function make(ctx) {
     const kind = pr.kind, items = pr.items, miles = pr.miles;
     const cu = p.customer || {};
     const ex = (slab.quotes || []).find(x => x && x.id === p.id);
+    if (ex && !mineQ(a.app, ex)) return { code: 404, error: "quote not found" };
+    if (cu.id && !mineC(a.app, slab, (slab.customers || []).find(x => x && x.id === cu.id))) return { code: 400, error: "customer not found" };
     if (ex) {
       if (p.op && ex.appOp === p.op) return { quote: ex, records: {} };   // an outbox replay of the same save
       if (ex.appSrc !== a.org + "-app" || ex.accepted || ex.invoiced || ex.paid || ex.deleted) return { code: 409, error: "This quote has moved on in j-Suite. Edit it there." };
@@ -180,7 +194,7 @@ function make(ctx) {
     if (!cu.id && !String(cu.name || "").trim()) return { code: 400, error: "Customer needs a name." };
     if (!String(cu.address || "").trim() && !cu.propertyId) return { code: 400, error: "Customer needs an address." };
     if (cu.id && !(slab.customers || []).some(x => x && x.id === cu.id)) return { code: 400, error: "customer not found" };
-    if (cu.propertyId && !(slab.properties || []).some(x => x && x.id === cu.propertyId)) return { code: 400, error: "address not found" };
+    if (cu.propertyId && !(slab.properties || []).some(x => x && x.id === cu.propertyId && (!APPS[a.app].scope || (x.customerIds || []).indexOf(cu.id) >= 0))) return { code: 400, error: "address not found" };
     if (!ID_RE.test(String(cu.newId || "")) || !ID_RE.test(String(cu.newPropId || ""))) return { code: 400, error: "bad customer id" };
     const r = RC.resolveCustomer(slab, { id: cu.id, name: String(cu.name || "").slice(0, 120), phone: String(cu.phone || "").slice(0, 40), address: String(cu.address || "").slice(0, 200), propertyId: cu.propertyId, newId: cu.newId, newPropId: cu.newPropId, soldBy: a.acct.id }, c);
     if (!r.cust) return { code: 400, error: "Customer needs a name." };
@@ -194,7 +208,7 @@ function make(ctx) {
   }
   function buildBook(store, a, p, now) {
     const slab = store[a.org] || {}, c = ctxFor(a, now);
-    const q = (slab.quotes || []).find(x => x && !x.deleted && x.id === p.quoteId); if (!q) return { code: 404, error: "quote not found" };
+    const q = (slab.quotes || []).find(x => x && !x.deleted && x.id === p.quoteId && mineQ(a.app, x)); if (!q) return { code: 404, error: "quote not found" };
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(p.date || ""))) return { code: 400, error: "pick a date" };
     if (p.time && !/^\d{2}:\d{2}$/.test(String(p.time))) return { code: 400, error: "bad time" };
     const ok = new Set(roster(store, a.org).map(x => x.id)), crew = (Array.isArray(p.crew) ? p.crew : []).filter(id => ok.has(id));
@@ -213,7 +227,7 @@ function make(ctx) {
   }
   function buildPay(store, a, p, now) {
     const slab = store[a.org] || {}, c = ctxFor(a, now);
-    const q = (slab.quotes || []).find(x => x && !x.deleted && x.id === p.quoteId); if (!q) return { code: 404, error: "quote not found" };
+    const q = (slab.quotes || []).find(x => x && !x.deleted && x.id === p.quoteId && mineQ(a.app, x)); if (!q) return { code: 404, error: "quote not found" };
     const who = RC.lockedBy(slab, "quote", q.id, a.acct.id, now); if (who) return { code: 409, error: who + " is editing this quote in j-Suite." };
     if (p.method === "link") {   // a Stripe link from /api/stripe/paylink (metadata.quoteId → the webhook finds this quote)
       if (!/^https:\/\/(buy\.stripe\.com|checkout\.stripe\.com)\//.test(String(p.url || "")) || !/^plink_[A-Za-z0-9]+$/.test(String(p.linkId || ""))) return { code: 400, error: "bad link" };
@@ -232,7 +246,7 @@ function make(ctx) {
   }
   /* a lead's one-tap actions: log a note, set the next follow-up date. Customer locked in j-Suite → 409. */
   function custFor(slab, a, p, now) {
-    const c = (slab.customers || []).find(x => x && !x.deleted && x.id === p.customerId); if (!c) return { code: 404, error: "customer not found" };
+    const c = (slab.customers || []).find(x => x && !x.deleted && x.id === p.customerId && mineC(a.app, slab, x)); if (!c) return { code: 404, error: "customer not found" };
     const who = RC.lockedBy(slab, "customer", c.id, a.acct.id, now); if (who) return { code: 409, error: who + " is editing this customer in j-Suite." };
     return { c: c };
   }
@@ -325,10 +339,10 @@ function make(ctx) {
     if (req.method === "GET" && route === "today") return J(res, 200, today(a, now));
     if (req.method === "GET" && route === "customers") { const sp = new URL(req.url, "http://x").searchParams; return J(res, 200, customers(a, sp.get("q"), sp.get("leads") === "1")); }
     if (req.method === "GET" && route === "quote") {
-      const id = new URL(req.url, "http://x").searchParams.get("id"), slab = a.store[a.org] || {}, q = (slab.quotes || []).find(x => x && !x.deleted && x.id === id);
+      const id = new URL(req.url, "http://x").searchParams.get("id"), slab = a.store[a.org] || {}, q = (slab.quotes || []).find(x => x && !x.deleted && x.id === id && mineQ(app, x));
       return q ? J(res, 200, { ok: true, quote: quoteView(a.store, slab, q, a.role), crew: roster(a.store, a.org) }) : J(res, 404, { error: "quote not found" });
     }
-    if (req.method === "POST" && route === "reviewlink" && a.app === "obx") {   // owner/admin: the OBX Junk Co. Google review link
+    if (req.method === "POST" && route === "reviewlink" && a.org === "obx") {   // owner/admin: the OBX Junk Co. Google review link
       return ctx.readBodyUtf8(req, 4096, (body) => {
         let p; try { p = JSON.parse(body); } catch (e) { return J(res, 400, { error: "bad json" }); }
         const url = String((p && p.url) || "").trim();
@@ -365,4 +379,4 @@ function make(ctx) {
   return { handle: handle, serveShell: serveShell, shellApp: shellApp, auth: auth, today: today, customers: customers, writes: WRITES, payrunRecords: payrunRecords, junkPricing: junkPricing, quoteView: quoteView, jamPackages: jamPk };
 }
 
-module.exports = { make, APPS };
+module.exports = { make, APPS, mineQ, mineC };
