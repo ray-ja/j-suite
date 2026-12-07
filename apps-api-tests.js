@@ -365,6 +365,21 @@ ok("migrateStore (load) keeps every jam app record", (m => ["jam.quotes", "jam.j
   ok("a Lot Solutions-only customer can't be pulled into a junk quote by id", r.code === 400);
   r = await acall("/api/app/junk/preview", { kind: "junk", sel: { tier: "t25", crew: 1 }, customer: { address: "Nowhere" } });
   ok("junk preview works the same", r.code === 200 && r.j.total === 175);
+  console.log("\n--- 14. who gets what from a job: the app's own pay engine ---");
+  const JS = require("./job-splits.js"), eng = clone(dh.store);
+  const ej = eng.obx.jobs.find(j => j && !j.deleted && j.quoteId && eng.obx.quotes.some(q => q && q.id === j.quoteId && +(q.finalPrice || q.total) > 0));
+  const real = await new Promise(res => JS.jobSplits(eng, "obx", [ej.id], res));
+  const sp = real[ej.id], c = sp && sp.cents, perSum = sp ? Object.keys(sp.per).reduce((t, id) => t + sp.per[id].field + sp.per[id].sales + sp.per[id].admin, 0) : -1;
+  ok("the real engine splits a fixture job: tax + business + people + hard costs = the price, to the cent", !!sp && ["estimate", "owed", "final"].indexOf(sp.basis) >= 0 && c.tax + c.business + perSum + c.hardCosts === c.amount);
+  const po = JS.payouts(sp, id => "N" + id);
+  ok("owner payouts list names, roles and dollars from it", po && po.people.length > 0 && po.people.every(x => /^N/.test(x.name) && ["field", "sales", "admin"].indexOf(x.role) >= 0 && x.amount > 0) && po.total === c.amount / 100);
+  const again = await new Promise(res => JS.jobSplits(eng, "obx", [ej.id], res));
+  ok("nothing changed → the second ask is the memoised answer", again === real);
+  const dh2 = appsApi.make({ root: __dirname, build: "t", junkCrew: junkCrew, loadStore: () => clone(dh.store), saveStore: () => {}, mergeState: srv.mergeState, userTokenRec: t => toks[t] || null, readBodyUtf8: (req, l, cb) => cb(req.body),
+    jobSplits: (st, org, ids, cb) => cb(Object.fromEntries(ids.map(id => [id, { basis: "estimate", cents: { amount: 17500, hardCosts: 0, tax: 4375, business: 2625 }, per: { u2: { field: 8400, sales: 0, admin: 0 } } }]))), payouts: JS.payouts });
+  await acall("/api/app/junk/book", { quoteId: "q_drv_000001", jobId: "j_drv_000001", date: RC.nyDay(Date.now()), crew: ["u2"], op: "op_drvb" });
+  const tj = await new Promise(res => dh2.handle({ method: "GET", url: "/api/app/junk/today", headers: { authorization: "Bearer tOwner" } }, { writeHead(c) { this.code = c; }, end(b) { res({ code: this.code, j: JSON.parse(b) }); } }));
+  ok("owner today: every job carries payouts and paid status", tj.code === 200 && tj.j.jobs.length > 0 && tj.j.jobs.every(j => j.payouts && j.payouts.people[0].amount === 84 && j.paidStatus && typeof j.paidStatus.paid === "boolean"));
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

@@ -106,7 +106,8 @@ function make(ctx) {
       const st = ctx.junkCrew.jobState(logs, j.id);
       return { id: j.id, title: String(j.title || "Job").replace(/\s*\(\$[\d,.]+\)\s*$/, ""), date: j.date || "", time: j.time || "", address: j.address || "", customer: c.name || "", phone: phoneOf(c),
         crew: (j.crew || []).map(id => nameOf(a.store, id) || id), done: !!j.done, quoteId: q ? q.id : "", total: q ? RC.quoteTotalAmt(q) : null, balance: q ? RC.r2(RC.quoteBalAmt(q)) : null, paid: !!(q && q.paid),
-        truck: { arrived: !!st.status.arrived, started: !!st.status.started, done: !!st.status.done, pay: st.pay ? { method: st.pay.method, amount: st.pay.amount, by: st.pay.by } : null } };
+        truck: { arrived: !!st.status.arrived, started: !!st.status.started, done: !!st.status.done, pay: st.pay ? { method: st.pay.method, amount: st.pay.amount, by: st.pay.by } : null },
+        paidStatus: ctx.junkCrew.paidOf(q, st) };
     });
     const since = RC.nyDay(now - 45 * 864e5);
     const open = (slab.quotes || []).filter(q => q && !q.deleted && mineQ(a.app, q) && !q.accepted && !q.paid && String(q.date || "") >= since)
@@ -336,7 +337,10 @@ function make(ctx) {
     const app = m[1], route = m[2], now = Date.now();
     const a = auth(req, app); if (a.error) return J(res, a.code, { error: a.error, relogin: !!a.relogin });
     if (route === "payrun") return payrunRoute(req, res, a, now);
-    if (req.method === "GET" && route === "today") return J(res, 200, today(a, now));
+    if (req.method === "GET" && route === "today") {
+      const t = today(a, now); if (!ctx.jobSplits) return J(res, 200, t);
+      return ctx.jobSplits(a.store, a.org, t.jobs.map(j => j.id), sp => { t.jobs.forEach(j => { j.payouts = ctx.payouts(sp[j.id], id => nameOf(a.store, id)); }); J(res, 200, t); });   // owner/admin: the whole split
+    }
     if (req.method === "GET" && route === "customers") { const sp = new URL(req.url, "http://x").searchParams; return J(res, 200, customers(a, sp.get("q"), sp.get("leads") === "1")); }
     if (req.method === "GET" && route === "quote") {
       const id = new URL(req.url, "http://x").searchParams.get("id"), slab = a.store[a.org] || {}, q = (slab.quotes || []).find(x => x && !x.deleted && x.id === id && mineQ(app, x));

@@ -48,9 +48,47 @@ function run(store, org, op, args) {
   args = args || {};
   const w = context(store, org);
   w.__args = args;
+  if (op === "jobs") return JSON.parse(JSON.stringify(vm.runInContext("(" + JOB_SPLITS.toString() + ")(__args.jobIds || [])", w)));
   const b = vm.runInContext("payrunBuild({ today: __args.today })", w);
   if (op === "records") return JSON.parse(JSON.stringify({ build: b, records: vm.runInContext("payrunRecords(__b, __args.actorId, __args.now, __args.hold)", Object.assign(w, { __b: b })) }));
   return JSON.parse(JSON.stringify(b));
+}
+/* op "jobs": each job's split from the app's own engine (js/39 + js/86), for the junk screens (Ray 12/7: "show individual
+   people how much they're getting paid from the job"). Runs INSIDE the vm, so it is the app's math, not a copy.
+   final  = the job's real income (paid) · owed = accrued on completion (done, not paid) · estimate = not done yet: the
+   same split run on the booked price and the assigned crew. Cents. Admin is the monthly-capped share for paid/owed;
+   for an estimate it assumes the cap has room. */
+function JOB_SPLITS(jobIds) {
+  var pp = payPerPerson(), roll = pp.roll || { perJob: [] }, d = D(), adminId = pp.adminId || "", out = {};
+  jobIds.forEach(function (jid) {
+    var rows = roll.perJob.filter(function (r) { return r && r.jobId === jid; });
+    var j = (d.jobs || []).find(function (x) { return x && x.id === jid && !x.deleted; });
+    var basis = "", parts = [];
+    if (rows.length) {
+      var inc = (d.income || []).some(function (e) { return e && !e.deleted && e.jobId === jid; });
+      basis = inc ? "final" : "owed";
+      rows.forEach(function (r) { parts.push({ split: r.split, field: r.field, admin: r.adminToMember, adminOverflow: r.adminOverflow }); });
+    } else if (j && j.quoteId) {
+      var q = (d.quotes || []).find(function (x) { return x && x.id === j.quoteId && !x.deleted; });
+      if (!q || !(+(q.finalPrice || q.total) > 0)) return;
+      var c = q.customerId ? (d.customers || []).find(function (x) { return x && x.id === q.customerId; }) : null;
+      var e = { id: "est_" + jid, quoteId: q.id, jobId: jid, amount: +(q.finalPrice || q.total), date: j.date || q.date || "", crew: (j.crew || []).slice(),
+        originator: (q.noSalesCredit ? "" : (q.originator || (c && c.soldBy))) || "", bookedAt: q.acceptedDate || q.date || "", houseAccount: false };
+      e = (typeof incomeWithWeights === "function" ? incomeWithWeights([e]) : [e])[0];
+      var sp = finJobSplit(e), adm = adminId ? sp.rawAdmin : 0, fs = finFieldSplit(sp.fieldBeforeAdmin + (sp.rawAdmin - adm), sp.crew, e.weights);
+      basis = "estimate"; parts.push({ split: sp, field: fs.perMember, admin: adm, adminOverflow: sp.rawAdmin - adm });
+    } else return;
+    var per = {}, t = { amount: 0, hardCosts: 0, tax: 0, business: 0 };
+    var P = function (id) { return per[id] || (per[id] = { field: 0, sales: 0, admin: 0 }); };
+    parts.forEach(function (p) {
+      var sp = p.split; t.amount += sp.gross; t.hardCosts += sp.passThrough; t.tax += sp.tax; t.business += sp.business + (sp.salesToBusiness || 0);
+      Object.keys(p.field || {}).forEach(function (id) { P(id).field += p.field[id]; });
+      if (sp.salesToOriginator > 0) P(sp.originator).sales += sp.salesToOriginator;
+      if (p.admin > 0 && adminId) P(adminId).admin += p.admin;
+    });
+    out[jid] = { basis: basis, cents: t, per: per };
+  });
+  return out;
 }
 /* the server's way in: a child node, so nothing the app code does can touch the live process. */
 function runChild(store, org, op, args, cb) {

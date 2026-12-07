@@ -119,6 +119,17 @@ function call(method, url, tok, body) {
   r = await call("GET", "/api/junk/today", "TCHASE");
   ok("crew gets today's jobs, the pricing and the checklist, nothing else", r.code === 200 && r.json.jobs.length === 2 && r.json.pricing.tiers.length === 5 && r.json.checklist.length === 9 && !("customers" in r.json) && !("quotes" in r.json));
   ok("the response carries no jam data", !/Jam cust/.test(JSON.stringify(r.json)));
+  { // the viewer's own pay from the job (stub engine; the real engine is exercised in apps-api-tests)
+    const SP = { j1: { basis: "estimate", cents: { amount: 28500, hardCosts: 0, tax: 7125, business: 4275 }, per: { chase: { field: 13680, sales: 0, admin: 0 }, ray: { field: 0, sales: 2565, admin: 855 } } } };
+    const H5 = jc.make(Object.assign({}, ctx, { jobSplits: (st, org, ids, cb) => cb(SP), myPay: require("./job-splits.js").myPay }));
+    const r5 = await new Promise(res => { const req = new EventEmitter(); req.method = "GET"; req.url = "/api/junk/today"; req.headers = { authorization: "Bearer TCHASE" };
+      H5.handle(req, { writeHead(c) { this.code = c; }, end(b) { res({ code: this.code, json: JSON.parse(b) }); } }); process.nextTick(() => req.emit("end")); });
+    const j1 = r5.json.jobs.find(x => x.id === "j1"), raw = JSON.stringify(r5.json);
+    ok("crew see their OWN pay from the job ($136.80, estimate) and nobody else's", j1.myPay && j1.myPay.amount === 136.8 && j1.myPay.basis === "estimate" && !/25\.65|8\.55|2565|855|"ray"/.test(raw.replace(/"me":\{[^}]*\}/, "")) && !("payouts" in j1));
+    ok("a job the viewer isn't on shows no pay line", r5.json.jobs.filter(x => x.id !== "j1").every(x => x.myPay === null));
+  }
+  ok("paid status: an invoice-paid quote reads paid by card even with nothing taken on site", (p => p.paid && p.method === "card" && p.balance === 0 && p.amount === 175)(jc.paidOf({ total: 175, paid: true, paidDate: "2026-12-07", payments: [{ amount: 175, method: "Stripe card" }] }, { pay: null })));
+  ok("paid status: on-site cash in full reads paid; a part payment shows the balance; nothing yet reads unpaid", jc.paidOf({ total: 285, payments: [] }, { pay: { amount: 285, method: "cash", ts: 1 } }).paid && (p => !p.paid && p.balance === 85)(jc.paidOf({ total: 285, payments: [] }, { pay: { amount: 200, method: "card", ts: 1 } })) && (p => !p.paid && p.balance === 285)(jc.paidOf({ total: 285, payments: [] }, { pay: null })));
   r = await call("POST", "/api/junk/act", "TCHASE", { act: "items", jobId: "j1", lines: lines4 });
   ok("items saved through mergeState; response returns the job view with the new total", r.code === 200 && r.json.job.state.total === 550 && MEM.obx.crewLog.length === 1);
   r = await call("POST", "/api/junk/act", "TCHASE", { act: "items", jobId: "j1", lines: [lines4[0]] });

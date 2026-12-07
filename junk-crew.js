@@ -151,6 +151,21 @@ function custTexts(store, q, c) {
     invoiceText: inv ? hi + "thanks for having us out today. Here's your invoice for " + amt + ": " + inv : "",
     reviewText: rev ? "Hi " + (first || "there") + ", thanks again for having us out! If we did right by you, a quick review really helps our small crew: " + rev : "" };   // js/61's words, no em dash (Ray's rule)
 }
+/* has the customer paid? The quote's own record (an /i/ invoice or j-Suite payment) wins; else what the crew took on site. */
+function paidOf(q, st) {
+  const total = q ? +(q.finalPrice || q.total || 0) : 0;
+  const pays = q ? (q.payments || []).filter(p => p && !p.deleted) : [];
+  const got = Math.round(pays.reduce((s, p) => s + (+p.amount || 0), 0) * 100) / 100;
+  if (q && (q.paid || (total > 0 && got >= total - 0.005))) {
+    const last = pays[pays.length - 1] || {}, m = String(last.method || "").toLowerCase();
+    return { paid: true, amount: got || total, method: /cash/.test(m) ? "cash" : /check/.test(m) ? "check" : /card|stripe|square/.test(m) ? "card" : (m ? m.slice(0, 20) : "invoice"), at: q.paidDate || last.date || "", balance: 0 };
+  }
+  if (st && st.pay && +st.pay.amount > 0) {
+    const amt = +st.pay.amount, bal = Math.max(0, Math.round((total - amt) * 100) / 100);
+    return { paid: total > 0 ? bal < 0.005 : true, amount: amt, method: String(st.pay.method || ""), at: st.pay.ts ? new Date(st.pay.ts).toISOString() : "", balance: bal, onSite: true };
+  }
+  return { paid: false, amount: got, method: "", at: "", balance: Math.max(0, Math.round((total - got) * 100) / 100) };
+}
 function jobView(store, j, logs) {
   const slab = store[ORG] || {};
   const c = (slab.customers || []).find(x => x && x.id === j.customerId) || {};
@@ -160,7 +175,7 @@ function jobView(store, j, logs) {
   const st = jobState(logs, j.id);
   return { id: j.id, title: String(j.title || "Job").replace(/\s*\(\$[\d,.]+\)\s*$/, ""), date: j.date || "", time: j.time || "", address: j.address || "",
     customer: c.name || "", phone: phone, notes: String(j.notes || "").split(/\n\s*\n\s*PAYOUT/i)[0].slice(0, 1500),
-    quoteLines: qLines, quoteTotal: q ? (+q.total || 0) : null, done: !!j.done, state: st, send: custTexts(store, q, c),
+    quoteLines: qLines, quoteTotal: q ? (+q.total || 0) : null, done: !!j.done, state: st, send: custTexts(store, q, c), paid: paidOf(q, st),
     keep: q && Array.isArray(q.keep) ? q.keep.filter(k => k && k.name).slice(0, 20).map(k => ({ id: String(k.id || ""), name: String(k.name).slice(0, 80) })) : [] };   // "Keep: resale, don't dump" (names only; the $ stays Ray's)
 }
 function todayJobs(store, nowMs) {
@@ -475,7 +490,10 @@ function make(ctx) {
     if (req.method === "GET" && route === "today") {
       const slab = a.store[ORG] || {};
       const open = (slab.timeclock || []).find(t => t && !t.deleted && t.userId === a.acct.id && t.clockIn && !t.clockOut);
-      return J(res, 200, { ok: true, me: { id: a.acct.id, name: a.acct.username }, device: a.device ? { id: a.device.id, name: a.device.name } : null, day: nyDay(now), jobs: todayJobs(a.store, now), clock: open ? { id: open.id, clockIn: open.clockIn } : null, truck: a.device ? { on: truckOn(a.store, a.device.id).map(t => ({ id: t.userId, name: t.userName || t.userId })) } : null, pricing: pricing(), checklist: CHECKLIST.map(c => ({ k: c[0], label: c[1] })) });
+      const jobs = todayJobs(a.store, now);
+      const send = () => J(res, 200, { ok: true, me: { id: a.acct.id, name: a.acct.username }, device: a.device ? { id: a.device.id, name: a.device.name } : null, day: nyDay(now), jobs: jobs, clock: open ? { id: open.id, clockIn: open.clockIn } : null, truck: a.device ? { on: truckOn(a.store, a.device.id).map(t => ({ id: t.userId, name: t.userName || t.userId })) } : null, pricing: pricing(), checklist: CHECKLIST.map(c => ({ k: c[0], label: c[1] })) });
+      if (!ctx.jobSplits) return send();
+      return ctx.jobSplits(a.store, ORG, jobs.map(x => x.id), sp => { jobs.forEach(x => { x.myPay = ctx.myPay(sp[x.id], a.acct.id); }); send(); });   // the viewer's own share only
     }
     if (req.method === "POST" && (route === "act" || route === "help")) {
       return ctx.readBodyUtf8(req, 1e5, (body) => {
@@ -506,4 +524,4 @@ function make(ctx) {
   return { handle: handle, serveShell: serveShell, gate: gate, serveDist: devices.serveDist, devices: devices };
 }
 
-module.exports = { make, custTexts, firstNameOf, reviewUrlOf, crewRoster, isJunkOnly, junkOnlyAllowed, cleanGeo, GEO_ACTS, junkPricing, constFrom, nyDay, crewAccount, ownerIds, crewIds, jobState, sumLines, cleanLines, flagCheck, jobView, todayJobs, buildAction, buildHelp, jobPost, stripCrewLogWrites, CHECKLIST, FLAG_WINDOW_MS };
+module.exports = { make, paidOf, custTexts, firstNameOf, reviewUrlOf, crewRoster, isJunkOnly, junkOnlyAllowed, cleanGeo, GEO_ACTS, junkPricing, constFrom, nyDay, crewAccount, ownerIds, crewIds, jobState, sumLines, cleanLines, flagCheck, jobView, todayJobs, buildAction, buildHelp, jobPost, stripCrewLogWrites, CHECKLIST, FLAG_WINDOW_MS };

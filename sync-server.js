@@ -21,6 +21,7 @@ const plaid = require("./plaid.js");
 const pubq = require("./pubquote.js");
 const junkCrew = require("./junk-crew.js");   // OBX Junk Co. crew app: GET /junk + /api/junk/* (append-only crewLog, never rewrites a job)
 const appsApi = require("./apps-api.js");
+const JOBSPLIT = require("./job-splits.js");   // who gets what from a job, from the app's own pay engine
 const RC = require("./js/apps/record-core.js");   // shared record builders: quoteIncome = js/40 syncQuoteIncome (one implementation)   // spin-off apps (obx.html → /obx): tiny shells over /api/app/<app>/*, never the full store
 const fs = require("fs");
 const path = require("path");
@@ -4167,8 +4168,8 @@ if (require.main === module) {
   if (_escTimer.unref) _escTimer.unref();
 }
 
-const JUNK = junkCrew.make({ root: __dirname, dataFile: FILE, build: BUILD, loadStore: () => loadStore(), saveStore: (x) => saveStore(x), mergeState: (a, b) => mergeState(a, b), userForToken: (t) => userForToken(t), ceoBuildMessage: (p, s) => ceoBuildMessage(p, s), pushNotify: (s, b, t, u) => pushNotify(s, b, t, u), readBodyUtf8: (r, l, cb) => readBodyUtf8(r, l, cb) });
-const APPS = appsApi.make({ root: __dirname, build: BUILD, loadStore: () => loadStore(), saveStore: (x) => saveStore(x), mergeState: (a, b) => mergeState(a, b), userTokenRec: (t) => userTokenRec(t), readBodyUtf8: (r, l, cb) => readBodyUtf8(r, l, cb), junkCrew: junkCrew });
+const JUNK = junkCrew.make({ root: __dirname, dataFile: FILE, build: BUILD, loadStore: () => loadStore(), saveStore: (x) => saveStore(x), mergeState: (a, b) => mergeState(a, b), userForToken: (t) => userForToken(t), ceoBuildMessage: (p, s) => ceoBuildMessage(p, s), pushNotify: (s, b, t, u) => pushNotify(s, b, t, u), readBodyUtf8: (r, l, cb) => readBodyUtf8(r, l, cb), jobSplits: JOBSPLIT.jobSplits, myPay: JOBSPLIT.myPay });
+const APPS = appsApi.make({ root: __dirname, build: BUILD, loadStore: () => loadStore(), saveStore: (x) => saveStore(x), mergeState: (a, b) => mergeState(a, b), userTokenRec: (t) => userTokenRec(t), readBodyUtf8: (r, l, cb) => readBodyUtf8(r, l, cb), junkCrew: junkCrew, jobSplits: JOBSPLIT.jobSplits, payouts: JOBSPLIT.payouts });
 const server = http.createServer((req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
