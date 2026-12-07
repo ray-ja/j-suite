@@ -5695,6 +5695,7 @@ const server = http.createServer((req, res) => {
             for (const oid of orgs) {
               const r = quoteScopePaidApply(store, oid, obj.metadata.scopeKey, Math.round(+obj.amount_total || 0), obj.id);
               if (r.unmatched) continue;
+              if (!r.already) { const m0 = quoteScopeMembers(r.store[oid], obj.metadata.scopeKey)[0], nc = m0 && custFillFromCheckout(r.store, oid, m0, obj.customer_details); if (nc) r.store = mergeState(r.store, { [oid]: { customers: [nc] } }); }   // the hosted invoice's card form fills the customer's blanks too
               if (!r.already) { saveStore(r.store); if (r.threadId) pushNotify(r.store, oid, r.threadId, "__ceo__").catch(() => {}); }
               break;
             }

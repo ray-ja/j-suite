@@ -75,7 +75,7 @@ function make(ctx) {
     const job = q.jobId ? (slab.jobs || []).find(j => j && j.id === q.jobId && !j.deleted) : null;
     const v = { id: q.id, num: q.num || 0, kind: q.kind || "", cust: q.cust || c.name || "", customerId: q.customerId || "", phone: phoneOf(c), address: q.address || "", date: q.date || "",
       items: (q.items || []).map(it => ({ name: it.name, price: +it.price || 0, qty: it.qty || 1 })), total: RC.quoteTotalAmt(q), paidAmt: RC.r2(RC.quotePaidAmt(q)), balance: RC.r2(RC.quoteBalAmt(q)),
-      paid: !!q.paid, accepted: !!q.accepted, paymentLink: q.paymentLink || "",
+      paid: !!q.paid, accepted: !!q.accepted, paymentLink: q.paymentLink || "", invoiceUrl: q.invoiceToken ? "https://app.jsuite.dev/i/" + q.invoiceToken : "",
       payments: (q.payments || []).filter(p => p && !p.deleted).map(p => ({ amount: p.amount, method: p.method || "", date: p.date || "" })),
       job: job ? { id: job.id, date: job.date || "", time: job.time || "", crew: (job.crew || []).map(id => nameOf(store, id) || id), crewIds: (job.crew || []).slice(), done: !!job.done } : null };
     if (seesCost(role)) { Object.assign(v, RC.money4(RC.quoteTotalAmt(q), +q.cost || 0)); v.keep = RC.cleanKeep(q.keep); v.keepTotal = v.keep.reduce((s, k) => s + k.est, 0); }
@@ -186,6 +186,7 @@ function make(ctx) {
     (r.out.customers || []).forEach(x => { if (x && x.id === cu.newId && (!/\s/.test(String(x.name || "").trim()) || !String(cu.phone || "").trim())) x.nameFromPayment = true; });   // first name only / no phone (Ray 12/7): the card form fills them in
     if (p._geo) (r.out.properties || []).forEach(x => { if (x && x.lat == null && x.id === (r.prop || {}).id) { x.lat = p._geo.lat; x.lng = p._geo.lng; } });   // the point the drive was measured to
     const q = RC.buildQuote(slab, ex, { id: p.id, items: items, miles: miles, crewN: kind === "junk" ? (+(p.sel || {}).crew === 1 ? 1 : 2) : 1, kind: kind, customer: { name: r.cust.name, address: cu.address } }, r, c);
+    if (kind === "junk" && !q.invoiceToken) q.invoiceToken = require("crypto").randomBytes(16).toString("hex");   // the OBX Junk Co. invoice page (/i/<token>) is what customers get, never a raw pay link
     if (p.keep !== undefined) q.keep = RC.cleanKeep(p.keep);   // resale upside, Ray's alone; the total doesn't move
     q.appSrc = a.org + "-app"; q.appOp = String(p.op || "").slice(0, 48); if (!q.createdBy) q.createdBy = a.acct.id;
     return { quote: q, records: { customers: r.out.customers, properties: r.out.properties, quotes: [q] } };

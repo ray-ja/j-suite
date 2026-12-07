@@ -323,6 +323,7 @@ ok("migrateStore (load) keeps every jam app record", (m => ["jam.quotes", "jam.j
   ok("preview: keep cleaned (trimmed, whole $, blanks dropped, no negatives) with +$ upside; the price doesn't move", r.j.total === 175 && r.j.keep.length === 3 && r.j.keep[1].name === "Wood dresser" && r.j.keep[1].est === 120 && r.j.keep[2].est === 0 && r.j.keepTotal === 520);
   r = await acall("/api/app/obx/quote", { id: "q_drv_000002", op: "op_drv2", kind: "junk", sel: { tier: "t25", crew: 1 }, customer: Object.assign({}, cust, { address: "Nowhere" }), keep: keep });
   const kq = dh.store.obx.quotes.find(q => q.id === "q_drv_000002");
+  ok("junk quotes get their own invoice page token (customers get /i/<token>, not a raw pay link)", /^[0-9a-f]{32}$/.test(kq.invoiceToken) && r.j.quote.invoiceUrl === "https://app.jsuite.dev/i/" + kq.invoiceToken);
   ok("quote: keep saved on the quote, total unchanged, the owner's view shows +$520", r.code === 200 && kq.keep.length === 3 && kq.total === 175 && r.j.quote.keepTotal === 520);
   r = await acall("/api/app/obx/quote", { id: "q_drv_000002", op: "op_drv3", kind: "junk", sel: { tier: "t50", crew: 1 }, customer: Object.assign({}, cust, { address: "Nowhere" }) });
   ok("re-saving the draft without keep leaves the keep list alone", dh.store.obx.quotes.find(q => q.id === "q_drv_000002").keep.length === 3);
