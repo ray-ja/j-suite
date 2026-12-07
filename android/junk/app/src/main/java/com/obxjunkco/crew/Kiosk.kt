@@ -46,6 +46,16 @@ object Kiosk {
         val dpm = dpm(ctx); val admin = admin(ctx)
         try { dpm.setLockTaskPackages(admin, emptyArray()) } catch (e: Exception) { Log.w(TAG, "release lock: ${e.message}") }
         try { dpm.clearPackagePersistentPreferredActivities(admin, ctx.packageName) } catch (e: Exception) { Log.w(TAG, "release home: ${e.message}") }
+        homeAlias(ctx, false)
+    }
+
+    /** The HOME intent filter lives on the .KioskHome alias, enabled only while the kiosk lock is on. */
+    private fun homeAlias(ctx: Context, on: Boolean) {
+        try {
+            ctx.packageManager.setComponentEnabledSetting(ComponentName(ctx, ctx.packageName + ".KioskHome"),
+                if (on) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                android.content.pm.PackageManager.DONT_KILL_APP)
+        } catch (e: Exception) { Log.w(TAG, "home alias: ${e.message}") }
     }
 
     /** Device-owner perks, always on: location/notification permissions pre-granted (us + Square), screen awake while
@@ -77,7 +87,8 @@ object Kiosk {
                 dpm.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO)
             }
             val home = IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME); addCategory(Intent.CATEGORY_DEFAULT) }
-            dpm.addPersistentPreferredActivity(admin, home, ComponentName(act, MainActivity::class.java))
+            homeAlias(act, true)
+            dpm.addPersistentPreferredActivity(admin, home, ComponentName(act, act.packageName + ".KioskHome"))
         } catch (e: Exception) { Log.w(TAG, "kiosk setup: ${e.message}") }
         try { act.startLockTask() } catch (e: Exception) { Log.w(TAG, "lock task: ${e.message}") }
     }

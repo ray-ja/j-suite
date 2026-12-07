@@ -40,13 +40,21 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- with the kiosk lock ON the app pins itself as the HOME screen (adb KIOSK_ON) -->
+        </activity>
+
+        <!-- HOME screen role, OFF until the kiosk lock is turned on (adb KIOSK_ON enables it; KIOSK_OFF disables it).
+             Being a HOME candidate all the time made Android ask "choose a home app" on Ray's phone. -->
+        <activity-alias
+            android:name=".KioskHome"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-        </activity>
+        </activity-alias>
 
         <service
             android:name=".TrackService"
