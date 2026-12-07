@@ -17,6 +17,7 @@ function jkSignIn() {
 
 function jkListHTML() {
   var d = JK.data, h = '<h1>Today</h1><div class="muted">Signed in as ' + jkEsc(d.me.name) + ' · ' + (typeof JKN !== "undefined" && JKN.on ? '<a href="#" onclick="jknSwitch();return false">Not ' + jkEsc(d.me.name) + '? Switch</a>' : '<a href="#" onclick="jkLogout();return false">Sign out</a>') + ' · <a href="#" onclick="jkRefresh();return false">Refresh</a></div><div class="muted small">' + jkLocNote() + '</div>';
+  h += typeof jkNewBtnHTML === "function" ? jkNewBtnHTML() : "";
   if (!d.jobs.length) h += '<div class="card" style="margin-top:12px">No jobs on the schedule today. Ray adds them in j-Suite.</div>';
   d.jobs.forEach(function (j) {
     var s = j.state.status || {}, chip = j.state.pay ? '<span class="chip ok">Paid</span>' : s.done ? '<span class="chip ok">Done</span>' : s.started ? '<span class="chip warn">Working</span>' : s.arrived ? '<span class="chip warn">On site</span>' : (j.date < d.day ? '<span class="chip warn">From ' + jkEsc(j.date) + '</span>' : "");
@@ -66,12 +67,12 @@ function jkRender() {
   hb.style.display = ""; hb.onclick = jkHelpOpen;
   var j = JK.view === "job" ? jkJob() : null;
   var msg = JK.msg ? '<p class="' + (/^Sent/.test(JK.msg) ? "chip ok" : "err") + '">' + jkEsc(JK.msg) + '</p>' : "";
-  v.innerHTML = msg + (j ? jkJobHTML(j) : jkListHTML());
+  v.innerHTML = msg + (JK.view === "new" ? jkNewHTML() : j ? jkJobHTML(j) : jkListHTML());
   jkClockPill();
 }
 function jkRefresh() {
   JK.msg = "";
-  return jkLoad().then(function () { if (typeof JKN !== "undefined" && JKN.on) jknTracking(); jkRender(); }, function (e) {
+  return jkLoad().then(function () { if (typeof JKN !== "undefined" && JKN.on) jknTracking(); if (typeof jkOwnerCheck === "function") jkOwnerCheck(); if (JK.view !== "new") jkRender(); }, function (e) {
     if (typeof JKN !== "undefined" && JKN.on && e.status === 403) { JK.msg = e.message; JKN_CREW = null; if (/pick/i.test(e.message)) return jknSwitch(); JK.devTok = ""; try { window.JunkNative.setDeviceToken(""); } catch (x) {} JK.msg = "This tablet isn't paired any more. Pair it again."; return jkRender(); }
     if (e.status === 401 || e.status === 403) { JK.tok = ""; try { localStorage.removeItem("junk_tok"); } catch (x) {} JK.msg = e.status === 403 ? "This account can't use the crew app. Ask Ray." : "Please sign in again."; }
     else JK.msg = e.message;
@@ -79,5 +80,5 @@ function jkRefresh() {
   });
 }
 setInterval(function () { if (JK.data && JK.data.clock) jkClockPill(); }, 60000);
-document.addEventListener("visibilitychange", function () { if (!document.hidden && (JK.tok || JK.person) && !JK.draft) jkRefresh(); });
+document.addEventListener("visibilitychange", function () { if (!document.hidden && (JK.tok || JK.person) && !JK.draft && JK.view !== "new") jkRefresh(); });
 jkRender(); if (JK.tok || JK.person) jkRefresh();

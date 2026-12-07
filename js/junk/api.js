@@ -20,7 +20,7 @@ function jkLogin(user, pass) {
     JK.tok = j.token; try { localStorage.setItem("junk_tok", j.token); } catch (e) {}
   });
 }
-function jkLogout() { JK.tok = ""; JK.data = null; try { localStorage.removeItem("junk_tok"); } catch (e) {} jkRender(); }
+function jkLogout() { JK.tok = ""; JK.data = null; if (typeof JK_OWNER !== "undefined") { JK_OWNER = null; JK_NJ = null; } JK.view = "list"; try { localStorage.removeItem("junk_tok"); } catch (e) {} jkRender(); }
 function jkLoad() { return jkFetch("GET", "/api/junk/today").then(function (j) { JK.data = j; JK.me = j.me; return j; }); }
 /* GPS stamp for clock, status and payment actions: one-shot, high accuracy, 10 s cap. Never blocks the action:
    denied, no GPS chip (the TB301FU may be Wi-Fi location only) or a timeout all resolve to null. */
