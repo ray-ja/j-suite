@@ -48,7 +48,7 @@ if(typeof window!=="undefined"){ window.roadRouteMiles=roadRouteMiles; window.ro
    when the road route is already cached this session; otherwise it fires the OSRM lookup (gentle re-render on
    success) and returns null NOW, so the caller uses ITS OWN fallback (e.g. wizSiteDriveRT's 20 mi) — not a guess.
    A cached "none" (offline / can't route) also returns null → caller default. Shape unchanged {miles,min,roundMiles}. */
-const DRIVE_MPH=35;   // minutes on the road = miles / DRIVE_MPH (the server reads this too: drive-lookup.js)
+const DRIVE_MPH=45;   // minutes on the road = miles / DRIVE_MPH (the server reads this too: drive-lookup.js)
 function driveFromBase(lat,lng){
   const hb=homeBase(); if(!hb||hb.lat==null||lat==null)return null;
   const wp=[[hb.lat,hb.lng],[lat,lng]];
