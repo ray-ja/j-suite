@@ -14,14 +14,14 @@ function jkOwnerCheck() {
   if (JK_OWNER !== null || !JK.tok || (typeof JKN !== "undefined" && JKN.on)) return;
   JK_OWNER = false;
   jkFetch("GET", "/api/app/obx/today").then(function (j) {
-    if (j && j.junk && j.junk.tiers) { JK_OWNER = { P: j.junk, crew: j.crew || [] }; if (JK.view === "list") jkRender(); }
+    if (j && j.junk && j.junk.tiers) { JK_OWNER = { P: j.junk, crew: j.crew || [], home: j.homeBase || null }; if (JK.view === "list") jkRender(); }
   }, function () { JK_OWNER = false; });
 }
 function jkNewBtnHTML() { return JK_OWNER ? '<button class="btn acc wide" style="margin-top:12px" onclick="jkNewOpen()">＋ New job</button>' : ""; }
 
 function jkNewOpen() {
   JK_NJ = { cust: null, name: "", phone: "", address: "", tier: "", crewN: 2, xloads: 0, adders: {}, date: jkNjDay(), time: "", crewIds: [], notes: "",
-    qid: jkNjId("q_"), jid: jkNjId("job_"), cid: jkNjId("cust_"), pid: jkNjId("prop_"), opQ: jkNjOp(), opB: jkNjOp(), saving: false, err: "", found: [] };
+    qid: jkNjId("q_"), jid: jkNjId("job_"), cid: jkNjId("cust_"), pid: jkNjId("prop_"), opQ: jkNjOp(), opB: jkNjOp(), saving: false, err: "", found: [], drive: null, driveFor: "", driveSt: "" };
   jkGo("new");
 }
 
@@ -32,6 +32,7 @@ function jkNjTotal() {
   if (t) sum += t.k === "t25" && f.crewN === 1 && P.min1 ? P.min1 : t.amt;
   var xt = (P.tiers || []).find(function (x) { return x.k === "xload"; }); if (xt && f.xloads) sum += xt.amt * f.xloads;
   (P.adders || []).forEach(function (a) { sum += a.amt * (f.adders[a.k] || 0); });
+  if (sum > 0 && f.drive && typeof jkDriveCharge === "function") sum += jkDriveCharge(P.drive, f.drive, f.crewN);
   return Math.round(sum * 100) / 100;
 }
 function jkNjTierAmt(t) { var P = JK_OWNER.P; return t.k === "t25" && JK_NJ.crewN === 1 && P.min1 ? P.min1 : t.amt; }
@@ -46,7 +47,7 @@ function jkNewHTML() {
     h += '<label for="nj_n">Name</label><input id="nj_n" value="' + jkEsc(f.name) + '" oninput="jkNjSet(\'name\',this.value);jkNjFind(this.value)" autocomplete="off">' +
       '<label for="nj_p">Phone</label><input id="nj_p" type="tel" value="' + jkEsc(f.phone) + '" oninput="jkNjSet(\'phone\',this.value);jkNjFind(this.value)" autocomplete="off">' +
       '<div id="nj_found">' + jkNjFoundHTML() + '</div>' +
-      '<label for="nj_a">Address</label><input id="nj_a" value="' + jkEsc(f.address) + '" oninput="jkNjSet(\'address\',this.value)" autocomplete="off">';
+      '<label for="nj_a">Address</label><input id="nj_a" value="' + jkEsc(f.address) + '" oninput="jkNjSet(\'address\',this.value);jkNjDriveSoon()" autocomplete="off">';
   }
   h += '</div>';
   // how much
@@ -61,7 +62,7 @@ function jkNewHTML() {
   h += '<h2>Extras</h2><div class="card">';
   if (xt) h += jkNjStepHTML("xload", "Extra trailer load", xt.amt, f.xloads);
   (P.adders || []).forEach(function (a) { h += jkNjStepHTML(a.k, a.name, a.amt, f.adders[a.k] || 0); });
-  h += '</div>';
+  h += '<div class="check" id="nj_drive">' + jkNjDriveHTML() + '</div></div>';
   // when + who
   h += '<h2>When</h2><div class="grid2"><div><label for="nj_d">Day</label><input id="nj_d" type="date" value="' + jkEsc(f.date) + '" oninput="jkNjSet(\'date\',this.value)"></div>' +
     '<div><label for="nj_t">Time (optional)</label><input id="nj_t" type="time" value="' + jkEsc(f.time) + '" oninput="jkNjSet(\'time\',this.value)"></div></div>';
@@ -76,7 +77,7 @@ function jkNewHTML() {
   }
   // total + save
   var tot = jkNjTotal();
-  h += '<div class="card" style="margin-top:16px"><div class="muted">Price</div><div class="big">' + jkMoney(tot) + '</div><div class="muted small">Includes pickup, hauling, disposal and dump fees.</div></div>';
+  h += '<div class="card" style="margin-top:16px"><div class="muted">Price</div><div class="big" id="nj_tot">' + jkMoney(tot) + '</div><div class="muted small">Includes pickup, hauling, disposal and dump fees.</div></div>';
   if (f.err) h += '<p class="err">' + jkEsc(f.err) + '</p>';
   h += '<button class="btn acc wide" ' + (f.saving ? "disabled" : "") + ' onclick="jkNjSave()">' + (f.saving ? "Saving…" : "Save job") + '</button>';
   return h;
@@ -119,9 +120,40 @@ function jkNjUse(i) {
   var c = JK_NJ.found[i]; if (!c) return;
   var p = (c.props || [])[0];
   JK_NJ.cust = { id: c.id, name: c.name, phone: c.phone || "", propertyId: p ? p.id : "" };
-  JK_NJ.address = (p && p.address) || c.address || ""; JK_NJ.found = []; jkRender();
+  JK_NJ.address = (p && p.address) || c.address || ""; JK_NJ.found = []; jkRender(); jkNjDriveNow();
 }
-function jkNjUnpick() { JK_NJ.cust = null; JK_NJ.address = ""; jkRender(); }
+function jkNjUnpick() { JK_NJ.cust = null; JK_NJ.address = ""; JK_NJ.drive = null; JK_NJ.driveSt = ""; jkRender(); }
+
+/* the far drive: looked up from the address, shown as its own line, sent as sel.drive (server bills past 30 mi / 45 min RT) */
+var JK_NJ_DT = null;
+function jkNjDriveSoon() { clearTimeout(JK_NJ_DT); if (JK_NJ) { JK_NJ.drive = null; JK_NJ.driveSt = ""; jkNjPaint(); } JK_NJ_DT = setTimeout(jkNjDriveNow, 1200); }
+function jkNjDriveNow() {
+  var f = JK_NJ; if (!f || typeof jkDriveFor !== "function") return;
+  var addr = f.address.trim(); if (addr.length < 6) return;
+  if (!JK_OWNER.home) { f.driveSt = "nohome"; return jkNjPaint(); }
+  f.driveSt = "busy"; f.driveFor = addr; jkNjPaint();
+  jkDriveFor(addr, JK_OWNER.home).then(function (d) {
+    if (JK_NJ !== f || f.driveFor !== f.address.trim()) return;   // the address changed meanwhile
+    f.drive = d ? { rt: d.rt, min: d.min } : null; f.driveMap = d ? Math.round(d.min / 2) : 0; f.driveSt = d ? "ok" : "none"; jkNjPaint();
+  });
+}
+function jkNjDriveHTML() {
+  var f = JK_NJ, P = JK_OWNER.P, st = f.driveSt;
+  if (st === "busy") return '<span class="lbl muted">Checking the drive…</span>';
+  if (st === "none") return '<span class="lbl muted">Drive not counted (address not found)</span>';
+  if (st === "nohome") return '<span class="lbl muted">Drive not counted (no home base set in j-Suite)</span>';
+  if (st !== "ok" || !f.drive) return '<span class="lbl muted">Drive: add the address</span>';
+  var each = Math.round(f.drive.min / 2), amt = jkDriveCharge(P.drive, f.drive, f.crewN);
+  // the map guesses free-flow time; Ray knows the real drive (deep Colington Harbour is ~40 min, the map says 26), so he can nudge it
+  return '<span class="lbl">' + (amt > 0 ? "Drive (far)" : "Drive included") + ' <span class="muted small">' + each + ' min each way' + (f.driveMap && each !== f.driveMap ? " (map said " + f.driveMap + ")" : "") + '</span></span>' +
+    '<button class="btn ghost sm" onclick="jkNjDriveStep(-5)" aria-label="5 minutes less">−5</button><button class="btn ghost sm" onclick="jkNjDriveStep(5)" aria-label="5 minutes more">+5</button>' +
+    '<span class="amt" style="min-width:56px;text-align:right">' + (amt > 0 ? jkMoney(amt) : "$0") + '</span>';
+}
+function jkNjDriveStep(d) { var f = JK_NJ; if (!f || !f.drive) return; f.drive = { rt: f.drive.rt, min: Math.max(2, f.drive.min + d * 2) }; jkNjPaint(); }
+function jkNjPaint() {
+  var a = document.getElementById("nj_drive"), b = document.getElementById("nj_tot");
+  if (a) a.innerHTML = jkNjDriveHTML(); if (b) b.textContent = jkMoney(jkNjTotal());
+}
 
 function jkNjSave() {
   var f = JK_NJ; if (!f || f.saving) return;
@@ -130,6 +162,7 @@ function jkNjSave() {
   else if (!f.address.trim() && !(f.cust && f.cust.propertyId)) f.err = "Add the address.";
   else if (!f.tier) f.err = "Pick how full the trailer is.";
   else if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date)) f.err = "Pick a day.";
+  else if (f.driveSt === "busy") f.err = "Still checking the drive. Try again in a second.";
   else f.err = "";
   if (f.err) return jkRender();
   if (!confirm("Save " + (f.cust ? f.cust.name : f.name.trim()) + " at " + jkMoney(jkNjTotal()) + " on " + f.date + (f.time ? " " + f.time : "") + "?")) return;
@@ -137,6 +170,7 @@ function jkNjSave() {
   var cu = f.cust ? { id: f.cust.id, propertyId: f.cust.propertyId || undefined, address: f.address.trim(), newId: f.cid, newPropId: f.pid }
     : { name: f.name.trim(), phone: f.phone.trim(), address: f.address.trim(), newId: f.cid, newPropId: f.pid };
   var sel = { tier: f.tier, crew: f.crewN, xloads: f.xloads, adders: f.adders };
+  if (f.drive && f.driveFor === f.address.trim()) sel.drive = { rt: f.drive.rt, min: f.drive.min };
   // the ids and op tokens are made once per form, so "Try again" after a dropped signal replays instead of doubling
   jkFetch("POST", "/api/app/obx/quote", { id: f.qid, op: f.opQ, kind: "junk", sel: sel, customer: cu })
     .then(function (j) { return jkFetch("POST", "/api/app/obx/book", { quoteId: j.quote.id, jobId: f.jid, date: f.date, time: f.time || undefined, crew: f.crewIds, notes: f.notes.trim() || undefined, op: f.opB }); })
