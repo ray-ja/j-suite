@@ -20,7 +20,7 @@ const CHECKLIST = [   // /home/rzy/junkrj/crew-photo-checklist.md (drafted by ju
   ["cash", "Cash + the app screen"], ["ticket", "Scale ticket"]];
 const CHECK_KEYS = CHECKLIST.map(c => c[0]);
 const FLAG_WINDOW_MS = 15 * 60 * 1000;
-const ACTS = ["arrived", "started", "done", "items", "photo", "pay", "clockin", "clockout", "help"];
+const ACTS = ["arrived", "started", "done", "items", "photo", "pay", "clockin", "clockout", "help", "sent_invoice", "sent_review"];
 
 /* ---- pricing: READ js/21's constants (never a second copy of the numbers) ---- */
 function constFrom(src, name) {
@@ -93,13 +93,14 @@ function crewIds(store) {
 
 /* replay the append-only log into the job's crew state */
 function jobState(logs, jobId) {
-  const st = { status: {}, lines: null, total: null, pay: null, photos: {}, lastItemsAt: 0 };
+  const st = { status: {}, lines: null, total: null, pay: null, photos: {}, lastItemsAt: 0, sent: {} };
   (logs || []).filter(l => l && !l.deleted && l.jobId === jobId).sort((a, b) => (a.ts || 0) - (b.ts || 0)).forEach(l => {
     const a = l.after || {};
     if (l.act === "arrived" || l.act === "started" || l.act === "done") st.status[l.act] = { ts: l.ts, by: l.userName };
     else if (l.act === "items") { st.lines = a.lines || []; st.total = +a.total || 0; st.lastItemsAt = l.ts; }
     else if (l.act === "photo" && a.photoId) (st.photos[a.key] = st.photos[a.key] || []).push(a.photoId);
     else if (l.act === "pay") st.pay = Object.assign({ ts: l.ts, by: l.userName }, a);
+    else if (l.act === "sent_invoice" || l.act === "sent_review") st.sent[l.act.slice(5)] = { ts: l.ts, by: l.userName };   // the latest send wins
   });
   return st;
 }
@@ -136,16 +137,19 @@ function flagCheck(logs, jobId, payTs) {
 /* the crew's view of one job: only what the crew needs */
 /* the two after-the-job texts the crew/Ray hand the customer (Ray 12/7: "right there, easy to copy"). Built HERE so
    the screens only display them. Invoice = the OBX Junk Co. hosted page; review = the junk brand's own Google link
-   (obx docs "reviewlink_junk", owner-set). DRAFT wording until Ray signs it off. */
+   (obx docs "reviewlink_junk", else the org's reviewLink). Review wording = js/61's; invoice wording is new. */
 const APP_ORIGIN = "https://app.jsuite.dev";
 function firstNameOf(c) { const n = String((c && c.name) || "").replace(/\([^)]*\)/g, " ").trim().split(/\s+/)[0] || ""; return n.length > 1 ? n : ""; }
-function reviewUrlOf(store) { const d = (((store || {})[ORG] || {}).docs || []).find(x => x && x.id === "reviewlink_junk" && !x.deleted); return d && /^https:\/\/\S+$/.test(String(d.text || "")) ? String(d.text) : ""; }
+function reviewUrlOf(store) {   // obx docs override, else the org's review link (Settings → registry obx.reviewLink = the OBX Junk Co. Google profile)
+  const d = (((store || {})[ORG] || {}).docs || []).find(x => x && x.id === "reviewlink_junk" && !x.deleted), r = ((store || {}).registry || []).find(x => x && x.id === ORG);
+  const u = String((d && d.text) || (r && r.reviewLink) || ""); return /^https:\/\/\S+$/.test(u) ? u : "";
+}
 function custTexts(store, q, c) {
   const first = firstNameOf(c), hi = first ? "Hi " + first + ", " : "Hi, ", inv = q && q.invoiceToken ? APP_ORIGIN + "/i/" + q.invoiceToken : "", rev = reviewUrlOf(store);
   const amt = q ? money((q.finalPrice || q.total || 0)) : "";
   return { firstName: first, invoiceUrl: inv, reviewUrl: rev,
     invoiceText: inv ? hi + "thanks for having us out today. Here's your invoice for " + amt + ": " + inv : "",
-    reviewText: rev ? "Thanks again" + (first ? ", " + first : "") + ". If you have a minute, a Google review helps us a lot: " + rev : "" };
+    reviewText: rev ? "Hi " + (first || "there") + " — thanks again for having us out! If we did right by you, a quick review really helps our small crew: " + rev : "" };   // same words as j-Suite's job page (js/61)
 }
 function jobView(store, j, logs) {
   const slab = store[ORG] || {};
@@ -204,6 +208,10 @@ function buildAction(store, acct, p, nowMs, pricing) {
     log(job.id, null, { at: nowMs });
     post({ arrived: "🚚 Arrived", started: "🔨 Started", done: "✅ Done on site (Ray: review and close the job)" }[act]);
     return { records: recs, result: {} };
+  }
+  if (act === "sent_invoice" || act === "sent_review") {   // tapped Send/Copy on the customer text: a record, not a gate (re-sends allowed)
+    log(job.id, null, { at: nowMs });
+    return { records: recs, result: { sent: act.slice(5) } };
   }
   if (act === "items") {
     const lines = cleanLines(p.lines); if (!lines) return { error: "lines required" };

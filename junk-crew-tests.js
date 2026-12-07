@@ -91,6 +91,11 @@ ok("clock out closes the same entry", C.obx.timeclock.length === 1 && C.obx.time
 const h = jc.buildHelp(C, chase, { text: "Trailer won't come off the ball", jobId: "j1" }, NOW);
 ok("help posts to the Truck thread (owner + crew members) and logs it", h.threadId === "thr_junk_truck" && h.records.messages[0].members.indexOf("ray") >= 0 && h.records.messages[0].members.indexOf("pierce") >= 0 && /\[Couches/.test(h.records.messages[1].body) && h.records.crewLog[0].act === "help");
 ok("empty help is refused", !!jc.buildHelp(C, chase, {}, NOW).error);
+{ const T = fixture(); apply(T, jc.buildAction(T, chase, { act: "sent_invoice", jobId: "j1" }, NOW, PRICING));
+  apply(T, jc.buildAction(T, pierce, { act: "sent_review", jobId: "j1" }, NOW + 5e3, PRICING));
+  apply(T, jc.buildAction(T, chase, { act: "sent_invoice", jobId: "j1" }, NOW + 9e3, PRICING));
+  const ss = jc.jobState(T.obx.crewLog, "j1").sent;
+  ok("Send/Copy is logged: state.sent shows who and when, the latest send wins", ss.invoice.ts === NOW + 9e3 && ss.invoice.by === "Chase" && ss.review.by === "Pierce" && !!jc.buildAction(T, chase, { act: "sent_review", jobId: "nope" }, NOW, PRICING).error); }
 
 console.log("\n--- the HTTP side (in-memory store) ---");
 let MEM = fixture(); const saved = [];

@@ -341,7 +341,8 @@ ok("migrateStore (load) keeps every jam app record", (m => ["jam.quotes", "jam.j
   ok("review link saved as obx docs reviewlink_junk", r.code === 200 && dh.store.obx.docs.find(d => d.id === "reviewlink_junk").text === "https://g.page/r/JUNKTEST/review");
   const aq = dh.store.obx.quotes.find(q => q.id === "q_drv_000003"), ac = dh.store.obx.customers.find(c => c.id === "c_drv_000003");
   const tx = junkCrew.custTexts(dh.store, aq, Object.assign({}, ac, { name: "Amy (Colington Harbour)" }));
-  ok("texts: first name from a placeholder, the /i/ invoice with the amount, the junk review link", tx.firstName === "Amy" && tx.invoiceText === "Hi Amy, thanks for having us out today. Here's your invoice for $175: https://app.jsuite.dev/i/" + aq.invoiceToken && /^Thanks again, Amy\. .*https:\/\/g\.page\/r\/JUNKTEST\/review$/.test(tx.reviewText));
+  ok("texts: first name from a placeholder, the /i/ invoice with the amount, the junk review link", tx.firstName === "Amy" && tx.invoiceText === "Hi Amy, thanks for having us out today. Here's your invoice for $175: https://app.jsuite.dev/i/" + aq.invoiceToken && tx.reviewText === "Hi Amy — thanks again for having us out! If we did right by you, a quick review really helps our small crew: https://g.page/r/JUNKTEST/review");
+  ok("with no override, the review link comes from the org's own setting (registry reviewLink)", junkCrew.reviewUrlOf({ obx: {}, registry: [{ id: "obx", reviewLink: "https://g.page/r/ORG/review" }] }) === "https://g.page/r/ORG/review");
   const t0 = junkCrew.custTexts({ obx: {} }, { total: 285 }, { name: "" });
   ok("no token / no review link → those texts are empty (the screen hides them)", t0.invoiceText === "" && t0.reviewText === "" && t0.firstName === "");
   console.log("\n" + pass + " passed, " + fail + " failed");
