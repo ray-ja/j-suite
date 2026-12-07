@@ -146,11 +146,12 @@ ok("quote saved: server number, server-stamped updatedAt, priced by js/206 ($350
 ok("the same save replayed: still one quote, one customer, one property, record untouched", q1b.code === 200 && H.store.obx.quotes.length === nQ && H.store.obx.customers.length === nC && H.store.obx.properties.length === nP && same(H.store.obx.quotes.find(q => q.id === "q_app_000001"), savedQ));
 const q1c = H.call("POST", "/api/app/obx/quote", "tOwner", quoteBody({ op: "op_2", sel: { leaf: "big", miles: 10 } }));
 ok("a new save of the same draft updates it (same id, same number, new price)", q1c.code === 200 && H.store.obx.quotes.length === nQ && q1c.j.quote.num === 1 && q1c.j.quote.total === 550);
-const bk = { quoteId: "q_app_000001", jobId: "j_app_000001", date: "2026-12-05", time: "10:00", crew: ["u2", "intruder"], op: "op_b1" };
+const bk = { quoteId: "q_app_000001", jobId: "j_app_000001", date: "2026-12-05", time: "10:00", crew: ["u2", "intruder"], op: "op_b1", notes: "  Pile under the house; sofa may be a sleeper.  " };
 const b1 = H.call("POST", "/api/app/obx/book", "tOwner", bk), nJ = H.store.obx.jobs.length;
 const b2 = H.call("POST", "/api/app/obx/book", "tOwner", Object.assign({}, bk, { jobId: "j_app_000002" }));
 const job = H.store.obx.jobs.find(j => j.id === "j_app_000001");
 ok("booked: one job, quote accepted, crew limited to the obx roster, PO number assigned", b1.code === 200 && job && job.crew.join() === "u2" && job.poNum === 1001 && H.store.obx.quotes.find(q => q.id === "q_app_000001").jobId === job.id);
+ok("book notes land on the job, trimmed, and a replay doesn't repeat them", job.notes === "Pile under the house; sofa may be a sleeper.");
 ok("the booking replayed: still one job", b2.code === 200 && H.store.obx.jobs.length === nJ && !H.store.obx.jobs.some(j => j.id === "j_app_000002"));
 ok("an accepted quote can't be re-priced from the app (409, edit in j-Suite)", H.call("POST", "/api/app/obx/quote", "tOwner", quoteBody({ op: "op_3" })).code === 409);
 const pay = { quoteId: "q_app_000001", payId: "pay_app_000001", method: "cash", amount: 550 };

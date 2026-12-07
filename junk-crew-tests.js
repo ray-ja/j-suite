@@ -94,7 +94,7 @@ ok("empty help is refused", !!jc.buildHelp(C, chase, {}, NOW).error);
 
 console.log("\n--- the HTTP side (in-memory store) ---");
 let MEM = fixture(); const saved = [];
-MEM.obx.jobs[0].date = jc.nyDay(Date.now()); MEM.obx.jobs[1].date = jc.nyDay(Date.now() - 2 * 864e5); MEM.obx.jobs[4].date = jc.nyDay(Date.now());
+MEM.obx.jobs[0].date = jc.nyDay(Date.now()); MEM.obx.jobs[1].date = jc.nyDay(Date.now() - 2 * 864e5); MEM.obx.jobs[4].date = jc.nyDay(Date.now()); MEM.obx.jobs[3].date = jc.nyDay(Date.now() + 864e5);   // "Tomorrow" stays tomorrow, whatever day the suite runs
 const t = require("./sync-server.js");
 const ctx = { root: __dirname, loadStore: () => JSON.parse(JSON.stringify(MEM)), saveStore: (x) => { MEM = JSON.parse(JSON.stringify(x)); saved.push(1); }, mergeState: t.mergeState, userForToken: (tok) => ({ TCHASE: "chase", TGONE: "gone" })[tok] || null, ceoBuildMessage: t.ceoBuildMessage, pushNotify: () => Promise.resolve(), readBodyUtf8: t.readBodyUtf8 };
 const H = jc.make(ctx);

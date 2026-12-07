@@ -165,6 +165,8 @@ function make(ctx) {
     if (p.op && exJob && exJob.appOp === p.op) return { quote: q, records: {} };   // an outbox replay of the same booking
     const r = RC.acceptToJob(slab, q, { jobId: p.jobId, date: p.date, time: p.time || "", crew: crew }, c);
     r.job.appOp = String(p.op || "").slice(0, 48);
+    const note = typeof p.notes === "string" ? p.notes.trim().slice(0, 1000) : "";   // owner's notes for the crew ("pile under the house"); added, never overwrites
+    if (note && String(r.job.notes || "").indexOf(note) < 0) r.job.notes = r.job.notes ? r.job.notes + "\n\n" + note : note;
     const recs = { jobs: [r.job], quotes: [r.quote], customers: r.customer ? [r.customer] : [] };
     if (r.quote.paid) { const inc = RC.quoteIncome(Object.assign({}, slab, { jobs: [r.job] }), r.quote, c); if (inc) recs.income = [inc]; }   // a paid quote's income picks up the job's crew + date
     return { quote: r.quote, records: recs };
