@@ -22,7 +22,7 @@ function jkListHTML() {
   d.jobs.forEach(function (j) {
     var s = j.state.status || {}, chip = j.state.pay ? '<span class="chip ok">Paid</span>' : s.done ? '<span class="chip ok">Done</span>' : s.started ? '<span class="chip warn">Working</span>' : s.arrived ? '<span class="chip warn">On site</span>' : (j.date < d.day ? '<span class="chip warn">From ' + jkEsc(j.date) + '</span>' : "");
     h += '<button class="card job" style="margin-top:10px" onclick="jkGo(\'job\',\'' + jkEsc(j.id) + '\')"><div class="row"><span class="t grow">' + jkEsc(j.customer || j.title) + '</span>' + chip + '</div>' +
-      '<div class="muted">' + (j.time ? jkEsc(j.time) + " · " : "") + jkEsc(j.address || "") + '</div><div class="muted small">' + jkEsc(j.title) + '</div></button>';
+      '<div class="muted">' + (j.time ? jkEsc(j.time) + " · " : "") + jkEsc(j.address || "") + '</div><div class="muted small">' + jkEsc(j.title) + '</div>' + (j.keep && j.keep.length ? '<span class="chip warn">♻️ Keep ' + j.keep.length + ' for resale</span>' : "") + '</button>';
   });
   return h;
 }

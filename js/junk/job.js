@@ -21,6 +21,7 @@ function jkJobHTML(j) {
   });
   h += '</div>';
   if (j.notes) h += '<h2>Notes from Ray</h2><div class="card notes">' + jkEsc(j.notes) + '</div>';
+  if (j.keep && j.keep.length) h += '<h2>Keep: resale, don\'t dump</h2><div class="card">' + j.keep.map(function (k) { return '<span class="chip warn" style="margin:0 6px 6px 0">♻️ Keep: ' + jkEsc(k.name) + '</span>'; }).join("") + '<div class="muted small">Bring these back to the warehouse. Don\'t dump them.</div></div>';
   // photos
   h += '<h2>Photos</h2><div class="card">';
   (JK.data.checklist || []).forEach(function (c) {

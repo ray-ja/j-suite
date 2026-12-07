@@ -22,7 +22,7 @@ function jkNewBtnHTML() { return JK_OWNER ? '<button class="btn acc wide" style=
 
 function jkNewOpen() {
   JK_NJ = { cust: null, name: "", phone: "", address: "", tier: "", crewN: 2, xloads: 0, adders: {}, date: jkNjDay(), time: "", crewIds: [], notes: "",
-    qid: jkNjId("q_"), jid: jkNjId("job_"), cid: jkNjId("cust_"), pid: jkNjId("prop_"), opQ: jkNjOp(), opB: jkNjOp(), saving: false, err: "", found: [], prev: null, prevSt: "" };
+    qid: jkNjId("q_"), jid: jkNjId("job_"), cid: jkNjId("cust_"), pid: jkNjId("prop_"), opQ: jkNjOp(), opB: jkNjOp(), saving: false, err: "", found: [], prev: null, prevSt: "", keep: [] };
   jkGo("new");
 }
 
@@ -52,6 +52,14 @@ function jkNewHTML() {
   if (xt) h += jkNjStepHTML("xload", "Extra trailer load", xt.amt, f.xloads);
   (P.adders || []).forEach(function (a) { h += jkNjStepHTML(a.k, a.name, a.amt, f.adders[a.k] || 0); });
   h += '</div>';
+  // keep for resale (Ray sells these and keeps 100%; never changes the customer's price or the split)
+  h += '<h2>Keep for resale</h2><div class="card">';
+  f.keep.forEach(function (k, i) {
+    h += '<div class="row" style="margin-bottom:8px"><input class="grow" style="flex:3 1 0" placeholder="Item (e.g. piano)" value="' + jkEsc(k.name) + '" oninput="jkNjKeep(' + i + ',\'name\',this.value)" aria-label="Item to keep">' +
+      '<input style="flex:1 1 0" type="number" inputmode="numeric" min="0" placeholder="$ est" value="' + jkEsc(k.est) + '" oninput="jkNjKeep(' + i + ',\'est\',this.value)" aria-label="Resale estimate">' +
+      '<button class="btn ghost sm" onclick="jkNjKeepDel(' + i + ')" aria-label="Remove">✕</button></div>';
+  });
+  h += '<button class="btn ghost sm" onclick="jkNjKeepAdd()">＋ Add an item to keep</button><div class="muted small" style="margin-top:6px">The crew sees the item names with "don\'t dump", never the $.</div></div>';
   // when + who
   h += '<h2>When</h2><div class="grid2"><div><label for="nj_d">Day</label><input id="nj_d" type="date" value="' + jkEsc(f.date) + '" oninput="jkNjSet(\'date\',this.value)"></div>' +
     '<div><label for="nj_t">Time (optional)</label><input id="nj_t" type="time" value="' + jkEsc(f.time) + '" oninput="jkNjSet(\'time\',this.value)"></div></div>';
@@ -115,12 +123,16 @@ function jkNjUnpick() { JK_NJ.cust = null; JK_NJ.address = ""; JK_NJ.prev = null
 /* the price, as j-Suite works it out (tiers, extras, far drive); nothing is saved by a preview */
 var JK_NJ_PT = null, JK_NJ_PN = 0;
 function jkNjCust() { var f = JK_NJ; return f.cust ? { id: f.cust.id, propertyId: f.cust.propertyId || undefined, address: f.address.trim() } : { address: f.address.trim() }; }
+function jkNjKeepList() { return JK_NJ.keep.filter(function (k) { return String(k.name || "").trim(); }).map(function (k) { return { name: String(k.name).trim().slice(0, 80), est: Math.max(0, Math.round(+k.est || 0)) }; }); }
+function jkNjKeep(i, k, v) { var it = JK_NJ.keep[i]; if (it) { it[k] = v; jkNjPrevSoon(); } }
+function jkNjKeepAdd() { JK_NJ.keep.push({ name: "", est: "" }); jkRender(); }
+function jkNjKeepDel(i) { JK_NJ.keep.splice(i, 1); jkRender(); jkNjPrevNow(); }
 function jkNjSel() { var f = JK_NJ; return { tier: f.tier, crew: f.crewN, xloads: f.xloads, adders: f.adders }; }
 function jkNjPrevSoon() { clearTimeout(JK_NJ_PT); JK_NJ_PT = setTimeout(jkNjPrevNow, 600); }
 function jkNjPrevNow() {
   var f = JK_NJ; clearTimeout(JK_NJ_PT); if (!f || !f.tier) return;
   var n = ++JK_NJ_PN; f.prevSt = "busy"; jkNjPaint();
-  jkFetch("POST", "/api/app/obx/preview", { kind: "junk", sel: jkNjSel(), customer: jkNjCust() }).then(function (j) {
+  jkFetch("POST", "/api/app/obx/preview", { kind: "junk", sel: jkNjSel(), customer: jkNjCust(), keep: jkNjKeepList() }).then(function (j) {
     if (JK_NJ !== f || n !== JK_NJ_PN) return;   // a newer preview is on its way
     f.prev = j; f.prevSt = "ok"; jkNjPaint();
   }, function (e) { if (JK_NJ !== f || n !== JK_NJ_PN) return; f.prev = null; f.prevSt = "err:" + e.message; jkNjPaint(); });
@@ -135,7 +147,8 @@ function jkNjPrevHTML() {
   if (!f.cust && !f.address.trim()) h += '<div class="muted small">Add the address to count the drive.</div>';
   else if (d && d.counted === false) h += '<div class="muted small">' + jkEsc(d.note || "Drive not counted.") + '</div>';
   else if (d && d.counted) h += '<div class="muted small">Drive: ' + jkEsc(d.miles) + ' mi each way, ' + jkEsc(d.min) + ' min round trip</div>';
-  return h + '<div class="big"' + (f.prevSt === "busy" ? ' style="opacity:.5"' : "") + '>' + jkMoney(v.total) + '</div><div class="muted small">Includes pickup, hauling, disposal and dump fees.</div>';
+  return h + '<div class="big"' + (f.prevSt === "busy" ? ' style="opacity:.5"' : "") + '>' + jkMoney(v.total) + '</div><div class="muted small">Includes pickup, hauling, disposal and dump fees.</div>' +
+    (v.keepTotal > 0 ? '<div class="chip ok" style="margin-top:8px">+' + jkMoney(v.keepTotal) + ' if it sells (yours, not in the price)</div>' : "");
 }
 function jkNjPaint() { var el = document.getElementById("nj_prev"); if (el) el.innerHTML = jkNjPrevHTML(); }
 
@@ -155,7 +168,7 @@ function jkNjSave() {
     : { name: f.name.trim(), phone: f.phone.trim(), address: f.address.trim(), newId: f.cid, newPropId: f.pid };
   var sel = { tier: f.tier, crew: f.crewN, xloads: f.xloads, adders: f.adders };
   // the ids and op tokens are made once per form, so "Try again" after a dropped signal replays instead of doubling
-  jkFetch("POST", "/api/app/obx/quote", { id: f.qid, op: f.opQ, kind: "junk", sel: sel, customer: cu })
+  jkFetch("POST", "/api/app/obx/quote", { id: f.qid, op: f.opQ, kind: "junk", sel: sel, customer: cu, keep: jkNjKeepList() })
     .then(function (j) { return jkFetch("POST", "/api/app/obx/book", { quoteId: j.quote.id, jobId: f.jid, date: f.date, time: f.time || undefined, crew: f.crewIds, notes: f.notes.trim() || undefined, op: f.opB }); })
     .then(function (j) {
       var who = (f.cust ? f.cust.name : f.name.trim()), q = j.quote || {};
