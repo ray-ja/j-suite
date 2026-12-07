@@ -82,6 +82,11 @@ const P = api0.junkPricing();
 ok("tiers, minimums and item fees read from js/21 (1 person $175, 2 people $285, fridge $25, mattress $50)", P && P.min1 === 175 && P.min === 285 && P.adders.some(a => a.k === "freon" && a.amt === 25) && P.adders.some(a => a.k === "mattress" && a.amt === 50));
 const jc1 = RC.junkCalc(P, { tier: "t25", crew: 1, adders: { mattress: 1 }, miles: 20 }), jc2 = RC.junkCalc(P, { tier: "t25", crew: 2 });
 ok("¼ trailer is the crew-size minimum; adders add (175 + 50)", jc1.price === 225 && jc2.price === 285);
+ok("drive knobs read from js/21 + js/70 (30 RT mi / 45 RT min included, 72.5¢, $93.75/hr loaded)", P.drive && P.drive.inclRt === 30 && P.drive.inclMin === 45 && P.drive.mileage === 0.725 && P.drive.loaded === 93.75);
+const far1 = RC.junkCalc(P, { tier: "t25", crew: 1, drive: { rt: 50, min: 80 } }), far2 = RC.junkCalc(P, { tier: "t25", crew: 2, drive: { rt: 50, min: 80 } });
+const near = RC.junkCalc(P, { tier: "t25", crew: 1, drive: { rt: 20, min: 30 } }), junkDrv = RC.junkCalc(P, { tier: "t25", crew: 1, drive: { rt: "x", min: 80 } });
+ok("far drive = js/21 junkDriveCharge past the radius (20 mi × .725 + crew × 35 min × $93.75): $69 solo, $124 two", far1.price === 175 + 69 && far2.price === 285 + 124 && far1.lines.some(l => l.name === "Drive (far)" && l.cost === 0));
+ok("inside the radius or a bad drive adds nothing; the drive's miles replace the 20-mi default", near.price === 175 && near.lines.length === 1 && junkDrv.price === 175 && far1.miles === 50 + P.dumpRt);
 ok("junk lines are bandKey junk (OBX Junk Co. brand) with hard-cost disposal > 0", jc1.lines.every(l => l.bandKey === "junk") && jc1.lines[0].cost > 0);
 
 /* ---- the HTTP side, in memory ---- */

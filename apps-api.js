@@ -34,6 +34,9 @@ function make(ctx) {
       const f = fs.readdirSync(path.join(ctx.root, "js")).find(n => /^21-junk/.test(n)), src = fs.readFileSync(path.join(ctx.root, "js", f), "utf8");
       const p = ctx.junkCrew.junkPricing(src), vm = require("vm"), sb = {};
       ["JUNK_MIN_BY_CREW", "JUNK_TRAILER_CUFT", "JUNK_DENSITY", "JUNK_TON"].forEach(n => { const s = ctx.junkCrew.constFrom(src, n); if (s) vm.runInNewContext("var " + s, sb); });
+      const num = (re, t) => +((re.exec(t) || [])[1]), qe = fs.readFileSync(path.join(ctx.root, "js", "70-quote-engine.js"), "utf8");
+      const drive = { inclRt: num(/JUNK_DRIVE_INCL_RT=(\d+)/, src), inclMin: num(/JUNK_DRIVE_INCL_MIN=(\d+)/, src), mileage: mileRate, loaded: num(/TAKE_HOME:\s*([\d.]+)/, qe) / num(/FIELD_SPLIT:\s*([\d.]+)/, qe) };
+      if (p && Object.keys(drive).every(k => isFinite(drive[k]) && drive[k] > 0)) p.drive = drive;   // js/21 junkDriveCharge's knobs; RC.junkCalc adds "Drive (far)" from them
       if (p && sb.JUNK_TRAILER_CUFT && sb.JUNK_DENSITY && sb.JUNK_TON) pricingCache = Object.assign(p, { min1: (sb.JUNK_MIN_BY_CREW || {})[1] || p.min, cuft: sb.JUNK_TRAILER_CUFT, density: sb.JUNK_DENSITY, ton: sb.JUNK_TON, dumpRt: yard.YQ_DUMP_RT, milesDef: yard.YQ_MILES_DEF });
     } catch (e) { pricingCache = null; }
     return pricingCache;
@@ -98,6 +101,8 @@ function make(ctx) {
       .sort((x, y) => String(x.next).localeCompare(String(y.next))).slice(0, 30).map(custView);
     const out = { ok: true, me: { id: a.acct.id, name: a.acct.name || a.acct.username || "", role: a.role }, day: day, jobs: jobs, openQuotes: open, leadsDue: due, crew: roster(a.store, a.org), mileRate: mileRate };
     if (APPS[a.app].kinds.indexOf("junk") >= 0) out.junk = junkPricing();
+    const hb = ((slab.docs || []).find(d => d && d.id === "homeBase" && !d.deleted)) || null;   // where drives start (j-Suite → home base)
+    if (hb && hb.lat != null && hb.lng != null) out.homeBase = { lat: +hb.lat, lng: +hb.lng };
     return out;
   }
   /* a customer as the list shows it: contact, status, the lead's next follow-up, the last few notes */

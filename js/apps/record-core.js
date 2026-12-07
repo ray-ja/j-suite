@@ -145,9 +145,15 @@
     var xl = Math.max(0, Math.floor(+sel.xloads || 0)), xt = (P.tiers || []).find(function (t) { return t.k === "xload"; });
     if (xl && xt) { lines.push({ name: "Extra trailer load", price: xt.amt, qty: xl, cost: tonCost(1) }); loads += xl; }
     (P.adders || []).forEach(function (a) { var n = Math.max(0, Math.floor(+((sel.adders || {})[a.k]) || 0)); if (n) lines.push({ name: a.name, price: a.amt, qty: n, cost: a.amt }); });
+    var dv = sel.drive, D = P.drive, rt = null;   // js/21 junkDriveCharge: only the drive past the included radius bills
+    if (D && dv && isFinite(+dv.rt) && isFinite(+dv.min)) {
+      rt = Math.min(600, Math.max(0, +dv.rt)); var mn = Math.min(900, Math.max(0, +dv.min));
+      var far = Math.round(Math.max(0, rt - D.inclRt) * D.mileage + (+sel.crew === 1 ? 1 : 2) * Math.max(0, mn - D.inclMin) / 60 * D.loaded);
+      if (far > 0) lines.push({ name: "Drive (far)", price: far, qty: 1, cost: 0 });
+    }
     lines = lines.map(function (l) { return { serviceId: "", name: l.name, unit: "job", price: l.price, qty: l.qty, cost: l.cost, bandKey: "junk" }; });
     var price = r2(lines.reduce(function (s, l) { return s + l.price * l.qty; }, 0));
-    var miles = price > 0 ? r2(Math.max(0, +(sel.miles != null ? sel.miles : 20) || 0) + Math.ceil(loads - 1e-9) * (P.dumpRt || 0)) : 0;
+    var miles = price > 0 ? r2(Math.max(0, rt != null ? rt : +(sel.miles != null ? sel.miles : 20) || 0) + Math.ceil(loads - 1e-9) * (P.dumpRt || 0)) : 0;
     return { lines: lines, price: price, cost: r2(itemsCost(lines)), miles: miles, loads: loads };
   }
   /* js/07 addNote: append {t, text} to the customer's notes (a legacy string note is kept as the first entry).
