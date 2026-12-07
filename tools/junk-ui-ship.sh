@@ -15,7 +15,7 @@ bad=$(git diff --name-only main "$BR" | grep -vE '^(junk\.html|js/junk/[^/]+\.(j
 [ -z "$bad" ] || { echo "Blocked, outside the junk front end:"; echo "$bad"; exit 1; }
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 git archive "$BR" | tar -x -C "$tmp"
-for f in $(git diff --name-only main "$BR" | grep '\.js$' || true); do node --check "$tmp/$f"; done
+for f in $(git diff --name-only --diff-filter=d main "$BR" | grep '\.js$' || true); do node --check "$tmp/$f"; done
 ( cd "$tmp" && cp /home/rzy/j-suite/node_modules -r . 2>/dev/null || true; node junk-crew-tests.js | tail -1 | grep -q ' 0 failed' ) || { echo "junk-crew-tests failed on $BR"; exit 1; }
 ( cd "$tmp" && node load-smoke-tests.js | grep -q ' 0 failed' ) || { echo "load-smoke-tests failed on $BR"; exit 1; }
 [ "${2:-}" = "--check" ] && { echo "checks passed for $BR (not shipped)"; exit 0; }
