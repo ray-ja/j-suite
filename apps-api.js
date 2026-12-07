@@ -78,7 +78,7 @@ function make(ctx) {
       paid: !!q.paid, accepted: !!q.accepted, paymentLink: q.paymentLink || "",
       payments: (q.payments || []).filter(p => p && !p.deleted).map(p => ({ amount: p.amount, method: p.method || "", date: p.date || "" })),
       job: job ? { id: job.id, date: job.date || "", time: job.time || "", crew: (job.crew || []).map(id => nameOf(store, id) || id), crewIds: (job.crew || []).slice(), done: !!job.done } : null };
-    if (seesCost(role)) Object.assign(v, RC.money4(RC.quoteTotalAmt(q), +q.cost || 0));
+    if (seesCost(role)) { Object.assign(v, RC.money4(RC.quoteTotalAmt(q), +q.cost || 0)); v.keep = RC.cleanKeep(q.keep); v.keepTotal = v.keep.reduce((s, k) => s + k.est, 0); }
     return v;
   }
   function today(a, now) {
@@ -159,7 +159,8 @@ function make(ctx) {
   function preview(a, p) {
     const pr = priceSel(a, p); if (pr.error) return pr;
     const lines = pr.items.map(it => ({ name: it.name, price: +it.price || 0, qty: it.qty || 1 }));
-    return { ok: true, kind: pr.kind, lines: lines, total: RC.r2(lines.reduce((s, l) => s + l.price * l.qty, 0)) };
+    const keep = RC.cleanKeep(p.keep);
+    return { ok: true, kind: pr.kind, lines: lines, total: RC.r2(lines.reduce((s, l) => s + l.price * l.qty, 0)), keep: keep, keepTotal: keep.reduce((s, k) => s + k.est, 0) };
   }
 
   /* --- writes: each returns {records} to merge, or {code, error}; pure over the store --- */
@@ -185,6 +186,7 @@ function make(ctx) {
     if (!r.cust) return { code: 400, error: "Customer needs a name." };
     if (p._geo) (r.out.properties || []).forEach(x => { if (x && x.lat == null && x.id === (r.prop || {}).id) { x.lat = p._geo.lat; x.lng = p._geo.lng; } });   // the point the drive was measured to
     const q = RC.buildQuote(slab, ex, { id: p.id, items: items, miles: miles, crewN: kind === "junk" ? (+(p.sel || {}).crew === 1 ? 1 : 2) : 1, kind: kind, customer: { name: r.cust.name, address: cu.address } }, r, c);
+    if (p.keep !== undefined) q.keep = RC.cleanKeep(p.keep);   // resale upside, Ray's alone; the total doesn't move
     q.appSrc = a.org + "-app"; q.appOp = String(p.op || "").slice(0, 48); if (!q.createdBy) q.createdBy = a.acct.id;
     return { quote: q, records: { customers: r.out.customers, properties: r.out.properties, quotes: [q] } };
   }

@@ -143,7 +143,8 @@ function jobView(store, j, logs) {
   const st = jobState(logs, j.id);
   return { id: j.id, title: String(j.title || "Job").replace(/\s*\(\$[\d,.]+\)\s*$/, ""), date: j.date || "", time: j.time || "", address: j.address || "",
     customer: c.name || "", phone: phone, notes: String(j.notes || "").split(/\n\s*\n\s*PAYOUT/i)[0].slice(0, 1500),
-    quoteLines: qLines, quoteTotal: q ? (+q.total || 0) : null, done: !!j.done, state: st };
+    quoteLines: qLines, quoteTotal: q ? (+q.total || 0) : null, done: !!j.done, state: st,
+    keep: q && Array.isArray(q.keep) ? q.keep.filter(k => k && k.name).slice(0, 20).map(k => ({ id: String(k.id || ""), name: String(k.name).slice(0, 80) })) : [] };   // "Keep: resale, don't dump" (names only; the $ stays Ray's)
 }
 function todayJobs(store, nowMs) {
   const slab = store[ORG] || {}, day = nyDay(nowMs), weekAgo = nyDay(nowMs - 7 * 864e5);

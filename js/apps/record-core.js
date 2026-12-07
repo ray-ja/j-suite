@@ -174,7 +174,12 @@
   /* Cost / Price / Profit / Margin with the 35% floor (CLAUDE.md) */
   function money4(price, cost) { var p = r2(price - cost); return { price: r2(price), cost: r2(cost), profit: p, margin: price > 0 ? p / price : 0, underFloor: price > 0 && p / price < 0.35 }; }
 
-  var RC = { r2: r2, nyDay: nyDay, LOCK_TTL: LOCK_TTL, lockedBy: lockedBy, nextQuoteNum: nextQuoteNum, nextJobPONum: nextJobPONum, resolveCustomer: resolveCustomer, buildQuote: buildQuote,
+  /* items kept for resale (Ray 12/7): [{id, name, est}]. Upside only: never in the price or the job split; Ray sells them and keeps it. */
+  function cleanKeep(list) {
+    return (Array.isArray(list) ? list : []).slice(0, 20).map(function (k, i) { k = k || {}; return { id: /^[\w-]{1,40}$/.test(String(k.id || "")) ? String(k.id) : "k" + (i + 1), name: String(k.name || "").trim().slice(0, 80), est: Math.min(1e5, Math.max(0, Math.round(+k.est || 0))) }; })
+      .filter(function (k) { return k.name; });
+  }
+  var RC = { cleanKeep: cleanKeep, r2: r2, nyDay: nyDay, LOCK_TTL: LOCK_TTL, lockedBy: lockedBy, nextQuoteNum: nextQuoteNum, nextJobPONum: nextJobPONum, resolveCustomer: resolveCustomer, buildQuote: buildQuote,
     quoteJobTitle: quoteJobTitle, acceptToJob: acceptToJob, addPayment: addPayment, quoteIncome: quoteIncome, quoteTotalAmt: quoteTotalAmt, quotePaidAmt: quotePaidAmt, quoteBalAmt: quoteBalAmt,
     itemsCost: itemsCost, mileageCost: mileageCost, addNote: addNote, setNext: setNext, junkCalc: junkCalc, money4: money4 };
   if (typeof module !== "undefined" && module.exports) module.exports = RC; else root.RC = RC;
