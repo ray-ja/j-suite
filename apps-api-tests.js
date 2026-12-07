@@ -299,5 +299,24 @@ const jrt = srv.mergeState(jafter, clone(jbase)), jpulled = srv.mergeState(jrt, 
 ok("a stale phone pushing its old copy loses nothing the app wrote", Object.keys(jaf).every(k => jaf[k].every(id => (census(jpulled)[k] || []).indexOf(id) >= 0)) && jpulled.jam.customers.find(c => c.id === "lead_salt").next === "2026-12-08" && jpulled.jam.customers.find(c => c.id === "jc1").notes.length === 1 && jpulled.jam.quotes.find(q => q.id === "q_jam_000001").paid);
 ok("migrateStore (load) keeps every jam app record", (m => ["jam.quotes", "jam.jobs", "jam.income", "jam.customers", "jam.properties"].every(k => jaf[k].every(id => (census(m)[k] || []).indexOf(id) >= 0)))(srv.migrateStore(clone(jpulled))));
 
-console.log("\n" + pass + " passed, " + fail + " failed");
-process.exit(fail ? 1 : 0);
+(async () => {
+  console.log("\n--- 10. junk drive: the server works it out (the phone's numbers are ignored) ---");
+  const st = fresh(); st.obx.docs = (st.obx.docs || []).concat([{ id: "homeBase", lat: 36.06, lng: -75.69, updatedAt: 1 }]);
+  const asked = [], dh = { store: st };
+  const toks = { tOwner: { userId: "u1", issued: NOW } };
+  dh.api = appsApi.make({ root: __dirname, build: "t", junkCrew: junkCrew, loadStore: () => clone(dh.store), saveStore: s => { dh.store = clone(s); }, mergeState: srv.mergeState, userTokenRec: t => toks[t] || null, readBodyUtf8: (req, l, cb) => cb(req.body),
+    driveFor: (root, base, to) => { asked.push(to); return Promise.resolve(/nowhere/i.test(to.address || "") ? null : { miles: 25, rt: 50, min: 80, lat: 36.01, lng: -75.71 }); } });
+  const acall = (url, body) => new Promise(done => { const res = { writeHead(c) { this.code = c; }, end(b) { done({ code: this.code, j: JSON.parse(b || "{}") }); } }; dh.api.handle({ method: "POST", url: url, headers: { authorization: "Bearer tOwner" }, body: JSON.stringify(body) }, res); });
+  const cust = { name: "Amy Test", phone: "252-555-0142", address: "100 Harbour Dr, Kill Devil Hills, NC", newId: "c_drv_000001", newPropId: "p_drv_000001" };
+  let r = await acall("/api/app/obx/preview", { kind: "junk", sel: { tier: "t25", crew: 1, drive: { rt: 0, min: 0 } }, customer: cust });
+  ok("preview: the server's drive (50 mi / 80 min) adds Drive (far) $69 to the $175 solo minimum; nothing saved", r.code === 200 && r.j.total === 244 && r.j.lines.some(l => l.name === "Drive (far)" && l.price === 69) && r.j.drive.counted && r.j.drive.min === 80 && !dh.store.obx.quotes.some(q => q.id === "q_drv_000001"));
+  r = await acall("/api/app/obx/quote", { id: "q_drv_000001", op: "op_drv1", kind: "junk", sel: { tier: "t25", crew: 1, drive: { rt: 999, min: 999 } }, customer: cust });
+  const nq = dh.store.obx.quotes.find(q => q.id === "q_drv_000001"), np = dh.store.obx.properties.find(x => x.id === "p_drv_000001");
+  ok("quote: a phone-sent drive is replaced by the server's ($244, not a 999-mile charge); the new address keeps its map point", r.code === 200 && nq && nq.total === 244 && np && np.lat === 36.01 && np.lng === -75.71);
+  r = await acall("/api/app/obx/preview", { kind: "junk", sel: { tier: "t25", crew: 1 }, customer: Object.assign({}, cust, { address: "Nowhere at all" }) });
+  ok("an address the map can't find: no drive line, a plain note, the price still works", r.code === 200 && r.j.total === 175 && r.j.drive.counted === false && /not counted/.test(r.j.drive.note));
+  r = await acall("/api/app/obx/preview", { kind: "junk", sel: { tier: "t25", crew: 1 }, customer: { id: "c1", propertyId: "p_drv_000001" } });
+  ok("a saved property is measured from its stored point, not re-geocoded", r.code === 200 && asked[asked.length - 1].lat === 36.01);
+  console.log("\n" + pass + " passed, " + fail + " failed");
+  process.exit(fail ? 1 : 0);
+})();

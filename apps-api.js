@@ -14,6 +14,7 @@
 const fs = require("fs"), path = require("path");
 const RC = require("./js/apps/record-core.js");
 const PAYRUN = require("./payrun-engine.js");
+const DRIVE = require("./drive-lookup.js");
 
 const APPS = {
   obx: { org: "obx", shell: "obx.html", kinds: ["yard", "junk"], kindErr: "pick Yard or Junk", payrun: true },
@@ -127,10 +128,9 @@ function make(ctx) {
     return { ok: true, customers: list.map(c => custView(c, props)) };
   }
 
-  /* --- writes: each returns {records} to merge, or {code, error}; pure over the store --- */
-  function buildQuoteWrite(store, a, p, now) {
-    const slab = store[a.org] || {}, c = ctxFor(a, now);
-    if (!ID_RE.test(String(p.id || ""))) return { code: 400, error: "bad quote id" };
+  /* the price lines for a pick, from the imported price tables. Junk's "Drive (far)" uses p.sel.drive, which only
+     the server sets (withDrive), never the phone. */
+  function priceSel(a, p) {
     const kind = APPS[a.app].kinds.indexOf(p.kind) >= 0 ? p.kind : "";
     if (!kind) return { code: 400, error: APPS[a.app].kindErr };
     let items, miles;
@@ -138,6 +138,36 @@ function make(ctx) {
     else if (kind === "pkg") { const pc = jamPk.calc(p.sel || {}); items = pc.lines; miles = pc.miles; }
     else { const P = junkPricing(); if (!P) return { code: 500, error: "junk prices unavailable" }; const jc = RC.junkCalc(P, p.sel || {}); items = jc.lines; miles = jc.miles; }
     if (!items.length) return { code: 400, error: "Tap at least one package." };
+    return { kind: kind, items: items, miles: miles };
+  }
+  /* junk: replace whatever the phone sent with the server's own drive from home base to the job (the property's
+     saved point, else its address, else the typed address). → {counted, rt, min, miles} or {counted:false, note} */
+  function withDrive(a, p) {
+    if (!p || p.kind !== "junk") return null;
+    p.sel = Object.assign({}, p.sel || {}); delete p.sel.drive;
+    const slab = a.store[a.org] || {}, cu = p.customer || {};
+    const hb = (slab.docs || []).find(d => d && d.id === "homeBase" && !d.deleted);
+    if (!hb || hb.lat == null) return { counted: false, note: "Drive not counted (no home base set in j-Suite)." };
+    const prop = cu.propertyId ? (slab.properties || []).find(x => x && x.id === cu.propertyId) : null;
+    const to = prop && prop.lat != null ? { lat: prop.lat, lng: prop.lng } : { address: (prop && prop.address) || cu.address || "" };
+    return (ctx.driveFor || DRIVE.driveFor)(ctx.root, { lat: +hb.lat, lng: +hb.lng }, to).then(d => {   // a Promise only when the map is asked
+      if (!d) return { counted: false, note: "Drive not counted (address not found)." };
+      p.sel.drive = { rt: d.rt, min: d.min }; p._geo = { lat: d.lat, lng: d.lng };
+      return { counted: true, rt: d.rt, min: d.min, miles: d.miles };
+    }, () => ({ counted: false, note: "Drive not counted (map lookup failed)." }));
+  }
+  function preview(a, p) {
+    const pr = priceSel(a, p); if (pr.error) return pr;
+    const lines = pr.items.map(it => ({ name: it.name, price: +it.price || 0, qty: it.qty || 1 }));
+    return { ok: true, kind: pr.kind, lines: lines, total: RC.r2(lines.reduce((s, l) => s + l.price * l.qty, 0)) };
+  }
+
+  /* --- writes: each returns {records} to merge, or {code, error}; pure over the store --- */
+  function buildQuoteWrite(store, a, p, now) {
+    const slab = store[a.org] || {}, c = ctxFor(a, now);
+    if (!ID_RE.test(String(p.id || ""))) return { code: 400, error: "bad quote id" };
+    const pr = priceSel(a, p); if (pr.error) return pr;
+    const kind = pr.kind, items = pr.items, miles = pr.miles;
     const cu = p.customer || {};
     const ex = (slab.quotes || []).find(x => x && x.id === p.id);
     if (ex) {
@@ -153,6 +183,7 @@ function make(ctx) {
     if (!ID_RE.test(String(cu.newId || "")) || !ID_RE.test(String(cu.newPropId || ""))) return { code: 400, error: "bad customer id" };
     const r = RC.resolveCustomer(slab, { id: cu.id, name: String(cu.name || "").slice(0, 120), phone: String(cu.phone || "").slice(0, 40), address: String(cu.address || "").slice(0, 200), propertyId: cu.propertyId, newId: cu.newId, newPropId: cu.newPropId, soldBy: a.acct.id }, c);
     if (!r.cust) return { code: 400, error: "Customer needs a name." };
+    if (p._geo) (r.out.properties || []).forEach(x => { if (x && x.lat == null && x.id === (r.prop || {}).id) { x.lat = p._geo.lat; x.lng = p._geo.lng; } });   // the point the drive was measured to
     const q = RC.buildQuote(slab, ex, { id: p.id, items: items, miles: miles, crewN: kind === "junk" ? (+(p.sel || {}).crew === 1 ? 1 : 2) : 1, kind: kind, customer: { name: r.cust.name, address: cu.address } }, r, c);
     q.appSrc = a.org + "-app"; q.appOp = String(p.op || "").slice(0, 48); if (!q.createdBy) q.createdBy = a.acct.id;
     return { quote: q, records: { customers: r.out.customers, properties: r.out.properties, quotes: [q] } };
@@ -293,10 +324,17 @@ function make(ctx) {
       const id = new URL(req.url, "http://x").searchParams.get("id"), slab = a.store[a.org] || {}, q = (slab.quotes || []).find(x => x && !x.deleted && x.id === id);
       return q ? J(res, 200, { ok: true, quote: quoteView(a.store, slab, q, a.role), crew: roster(a.store, a.org) }) : J(res, 404, { error: "quote not found" });
     }
-    if (req.method === "POST" && WRITES[route]) {
+    if (req.method === "POST" && (WRITES[route] || route === "preview")) {
       return ctx.readBodyUtf8(req, 1e5, (body) => {
         let p; try { p = JSON.parse(body); } catch (e) { return J(res, 400, { error: "bad json" }); }
         if (!p || typeof p !== "object") return J(res, 400, { error: "bad json" });
+        const prev = drive => { const v = preview(a, p); return v.error ? J(res, v.code, { error: v.error }) : J(res, 200, Object.assign(v, { drive: drive })); };
+        const go = d => route === "preview" ? prev(d) : write(p, d);
+        const d = (route === "quote" || route === "preview") ? withDrive(a, p) : null;
+        if (d && typeof d.then === "function") return d.then(go);   // the only async path: the map lookup
+        go(d);
+      });
+      function write(p, drive) {
         const store = ctx.loadStore(), t = Date.now();   // fresh read right before the write
         const built = WRITES[route](store, a, p, t);
         if (built.error) return J(res, built.code, { error: built.error });
@@ -304,8 +342,8 @@ function make(ctx) {
         const slab = merged[a.org] || {};
         if (built.customer) { const c = (slab.customers || []).find(x => x && x.id === built.customer.id) || built.customer; return J(res, 200, { ok: true, customer: custView(c, (slab.properties || []).filter(x => x && !x.deleted)) }); }
         const q = (slab.quotes || []).find(x => x && x.id === built.quote.id) || built.quote;
-        return J(res, 200, { ok: true, quote: quoteView(merged, slab, q, a.role) });
-      });
+        return J(res, 200, { ok: true, quote: quoteView(merged, slab, q, a.role), drive: drive });
+      }
     }
     return J(res, 404, { error: "not found" });
   }
