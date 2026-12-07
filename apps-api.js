@@ -177,13 +177,13 @@ function make(ctx) {
       const who = RC.lockedBy(slab, "quote", ex.id, a.acct.id, now); if (who) return { code: 409, error: who + " is editing this quote in j-Suite." };
     }
     if (!cu.id && !String(cu.name || "").trim()) return { code: 400, error: "Customer needs a name." };
-    if (!cu.id && !String(cu.phone || "").trim()) return { code: 400, error: "Customer needs a phone." };
     if (!String(cu.address || "").trim() && !cu.propertyId) return { code: 400, error: "Customer needs an address." };
     if (cu.id && !(slab.customers || []).some(x => x && x.id === cu.id)) return { code: 400, error: "customer not found" };
     if (cu.propertyId && !(slab.properties || []).some(x => x && x.id === cu.propertyId)) return { code: 400, error: "address not found" };
     if (!ID_RE.test(String(cu.newId || "")) || !ID_RE.test(String(cu.newPropId || ""))) return { code: 400, error: "bad customer id" };
     const r = RC.resolveCustomer(slab, { id: cu.id, name: String(cu.name || "").slice(0, 120), phone: String(cu.phone || "").slice(0, 40), address: String(cu.address || "").slice(0, 200), propertyId: cu.propertyId, newId: cu.newId, newPropId: cu.newPropId, soldBy: a.acct.id }, c);
     if (!r.cust) return { code: 400, error: "Customer needs a name." };
+    (r.out.customers || []).forEach(x => { if (x && x.id === cu.newId && (!/\s/.test(String(x.name || "").trim()) || !String(cu.phone || "").trim())) x.nameFromPayment = true; });   // first name only / no phone (Ray 12/7): the card form fills them in
     if (p._geo) (r.out.properties || []).forEach(x => { if (x && x.lat == null && x.id === (r.prop || {}).id) { x.lat = p._geo.lat; x.lng = p._geo.lng; } });   // the point the drive was measured to
     const q = RC.buildQuote(slab, ex, { id: p.id, items: items, miles: miles, crewN: kind === "junk" ? (+(p.sel || {}).crew === 1 ? 1 : 2) : 1, kind: kind, customer: { name: r.cust.name, address: cu.address } }, r, c);
     if (p.keep !== undefined) q.keep = RC.cleanKeep(p.keep);   // resale upside, Ray's alone; the total doesn't move

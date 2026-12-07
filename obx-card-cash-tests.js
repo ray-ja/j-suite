@@ -10,6 +10,16 @@ const PMT = "payment_method_types[0]";
 ok(S.payLinkForm("obx", { a: "1" })[PMT] === "card", "obx link form pinned to card");
 ok(!(PMT in S.payLinkForm("jam", { a: "1" })), "jam link form left to dashboard defaults");
 ok(!(PMT in S.payLinkForm("", { a: "1" })), "no org → untouched");
+ok(S.payLinkForm("obx", {})["phone_number_collection[enabled]"] === "true" && !("phone_number_collection[enabled]" in S.payLinkForm("jam", {})), "obx link asks for a phone; jam untouched");
+/* custFillFromCheckout: a paid checkout fills the customer's blanks */
+{
+  const st = { obx: { customers: [{ id: "c1", name: "Amy (Colington Harbour)", nameFromPayment: true, phone: "", email: "", updatedAt: 1 }, { id: "c2", name: "Bob Real", phone: "252-555-0001", email: "b@x.com", updatedAt: 1 }] } };
+  const d = { name: "Amy Smith", email: "amy@x.com", phone: "+12525550142" };
+  const a = S.custFillFromCheckout(st, "obx", { customerId: "c1" }, d);
+  ok(a && a.name === "Amy Smith" && !a.nameFromPayment && a.email === "amy@x.com" && a.phone === "+12525550142" && a.phones[0].number === "+12525550142", "placeholder customer gets name, email and phone from the payment form");
+  ok(S.custFillFromCheckout(st, "obx", { customerId: "c2" }, d) === null, "a customer with a real name/phone/email is never overwritten");
+  ok(S.custFillFromCheckout(st, "obx", { customerId: "nope" }, d) === null && S.custFillFromCheckout(st, "obx", { customerId: "c1" }, null) === null, "no customer or no details → nothing");
+}
 
 /* stubbed Stripe: capture every payment_links form; the link call fails so nothing is cached/saved to data.json */
 let seen = [];

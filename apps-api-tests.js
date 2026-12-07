@@ -330,6 +330,9 @@ ok("migrateStore (load) keeps every jam app record", (m => ["jam.quotes", "jam.j
   ok("migration: keep survives load() and a sync round-trip", kept.obx.quotes.find(q => q.id === "q_drv_000002").keep.length === 3 && kmerged.obx.quotes.find(q => q.id === "q_drv_000002").keep[0].est === 400);
   const jv = junkCrew.jobView({ obx: { quotes: [kq], customers: [], jobs: [] } }, { id: "jk", quoteId: "q_drv_000002", title: "t" }, []);
   ok("crew job view: keep names for the 'don't dump' chip, never the $", jv.keep.length === 3 && jv.keep[0].name === "Console piano" && !("est" in jv.keep[0]));
+  r = await acall("/api/app/obx/quote", { id: "q_drv_000003", op: "op_drv4", kind: "junk", sel: { tier: "t25", crew: 1 }, customer: { name: "Amy", address: "Nowhere", newId: "c_drv_000003", newPropId: "p_drv_000003" } });
+  const amy = dh.store.obx.customers.find(c => c.id === "c_drv_000003"), full = dh.store.obx.customers.find(c => c.id === "c_drv_000001");
+  ok("first name + area, no phone: saved, flagged for the card form to fill in; a full customer isn't flagged", r.code === 200 && amy && amy.nameFromPayment === true && !full.nameFromPayment);
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();
