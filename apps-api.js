@@ -78,6 +78,7 @@ function make(ctx) {
       paid: !!q.paid, accepted: !!q.accepted, paymentLink: q.paymentLink || "", invoiceUrl: q.invoiceToken ? "https://app.jsuite.dev/i/" + q.invoiceToken : "",
       payments: (q.payments || []).filter(p => p && !p.deleted).map(p => ({ amount: p.amount, method: p.method || "", date: p.date || "" })),
       job: job ? { id: job.id, date: job.date || "", time: job.time || "", crew: (job.crew || []).map(id => nameOf(store, id) || id), crewIds: (job.crew || []).slice(), done: !!job.done } : null };
+    if (q.kind === "junk") v.send = ctx.junkCrew.custTexts(store, q, c);   // invoice + review texts, ready to copy
     if (seesCost(role)) { Object.assign(v, RC.money4(RC.quoteTotalAmt(q), +q.cost || 0)); v.keep = RC.cleanKeep(q.keep); v.keepTotal = v.keep.reduce((s, k) => s + k.est, 0); }
     return v;
   }
@@ -326,6 +327,17 @@ function make(ctx) {
     if (req.method === "GET" && route === "quote") {
       const id = new URL(req.url, "http://x").searchParams.get("id"), slab = a.store[a.org] || {}, q = (slab.quotes || []).find(x => x && !x.deleted && x.id === id);
       return q ? J(res, 200, { ok: true, quote: quoteView(a.store, slab, q, a.role), crew: roster(a.store, a.org) }) : J(res, 404, { error: "quote not found" });
+    }
+    if (req.method === "POST" && route === "reviewlink" && a.app === "obx") {   // owner/admin: the OBX Junk Co. Google review link
+      return ctx.readBodyUtf8(req, 4096, (body) => {
+        let p; try { p = JSON.parse(body); } catch (e) { return J(res, 400, { error: "bad json" }); }
+        const url = String((p && p.url) || "").trim();
+        if (!/^https:\/\/(g\.page|search\.google\.com|www\.google\.com|maps\.app\.goo\.gl|g\.co)\/\S+$/.test(url) || url.length > 300) return J(res, 400, { error: "Paste the Google review link (g.page/… or search.google.com/…)." });
+        const store = ctx.loadStore(), ex = ((store.obx || {}).docs || []).find(d => d && d.id === "reviewlink_junk");
+        const doc = Object.assign({}, ex || {}, { id: "reviewlink_junk", title: "OBX Junk Co. Google review link", text: url, deleted: false, updatedAt: Date.now(), editedBy: a.acct.id });
+        try { commit(store, "obx", { docs: [doc] }); } catch (e) { return J(res, 500, { error: "save failed" }); }
+        return J(res, 200, { ok: true, reviewUrl: url });
+      });
     }
     if (req.method === "POST" && (WRITES[route] || route === "preview")) {
       return ctx.readBodyUtf8(req, 1e5, (body) => {

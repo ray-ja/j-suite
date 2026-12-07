@@ -334,6 +334,16 @@ ok("migrateStore (load) keeps every jam app record", (m => ["jam.quotes", "jam.j
   r = await acall("/api/app/obx/quote", { id: "q_drv_000003", op: "op_drv4", kind: "junk", sel: { tier: "t25", crew: 1 }, customer: { name: "Amy", address: "Nowhere", newId: "c_drv_000003", newPropId: "p_drv_000003" } });
   const amy = dh.store.obx.customers.find(c => c.id === "c_drv_000003"), full = dh.store.obx.customers.find(c => c.id === "c_drv_000001");
   ok("first name + area, no phone: saved, flagged for the card form to fill in; a full customer isn't flagged", r.code === 200 && amy && amy.nameFromPayment === true && !full.nameFromPayment);
+  console.log("\n--- 12. send-to-customer texts (server-built) ---");
+  r = await acall("/api/app/obx/reviewlink", { url: "javascript:alert(1)" });
+  ok("review link: only a Google link is accepted", r.code === 400);
+  r = await acall("/api/app/obx/reviewlink", { url: "https://g.page/r/JUNKTEST/review" });
+  ok("review link saved as obx docs reviewlink_junk", r.code === 200 && dh.store.obx.docs.find(d => d.id === "reviewlink_junk").text === "https://g.page/r/JUNKTEST/review");
+  const aq = dh.store.obx.quotes.find(q => q.id === "q_drv_000003"), ac = dh.store.obx.customers.find(c => c.id === "c_drv_000003");
+  const tx = junkCrew.custTexts(dh.store, aq, Object.assign({}, ac, { name: "Amy (Colington Harbour)" }));
+  ok("texts: first name from a placeholder, the /i/ invoice with the amount, the junk review link", tx.firstName === "Amy" && tx.invoiceText === "Hi Amy, thanks for having us out today. Here's your invoice for $175: https://app.jsuite.dev/i/" + aq.invoiceToken && /^Thanks again, Amy\. .*https:\/\/g\.page\/r\/JUNKTEST\/review$/.test(tx.reviewText));
+  const t0 = junkCrew.custTexts({ obx: {} }, { total: 285 }, { name: "" });
+  ok("no token / no review link → those texts are empty (the screen hides them)", t0.invoiceText === "" && t0.reviewText === "" && t0.firstName === "");
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

@@ -134,6 +134,19 @@ function flagCheck(logs, jobId, payTs) {
 }
 
 /* the crew's view of one job: only what the crew needs */
+/* the two after-the-job texts the crew/Ray hand the customer (Ray 12/7: "right there, easy to copy"). Built HERE so
+   the screens only display them. Invoice = the OBX Junk Co. hosted page; review = the junk brand's own Google link
+   (obx docs "reviewlink_junk", owner-set). DRAFT wording until Ray signs it off. */
+const APP_ORIGIN = "https://app.jsuite.dev";
+function firstNameOf(c) { const n = String((c && c.name) || "").replace(/\([^)]*\)/g, " ").trim().split(/\s+/)[0] || ""; return n.length > 1 ? n : ""; }
+function reviewUrlOf(store) { const d = (((store || {})[ORG] || {}).docs || []).find(x => x && x.id === "reviewlink_junk" && !x.deleted); return d && /^https:\/\/\S+$/.test(String(d.text || "")) ? String(d.text) : ""; }
+function custTexts(store, q, c) {
+  const first = firstNameOf(c), hi = first ? "Hi " + first + ", " : "Hi, ", inv = q && q.invoiceToken ? APP_ORIGIN + "/i/" + q.invoiceToken : "", rev = reviewUrlOf(store);
+  const amt = q ? money((q.finalPrice || q.total || 0)) : "";
+  return { firstName: first, invoiceUrl: inv, reviewUrl: rev,
+    invoiceText: inv ? hi + "thanks for having us out today. Here's your invoice for " + amt + ": " + inv : "",
+    reviewText: rev ? "Thanks again" + (first ? ", " + first : "") + ". If you have a minute, a Google review helps us a lot: " + rev : "" };
+}
 function jobView(store, j, logs) {
   const slab = store[ORG] || {};
   const c = (slab.customers || []).find(x => x && x.id === j.customerId) || {};
@@ -143,7 +156,7 @@ function jobView(store, j, logs) {
   const st = jobState(logs, j.id);
   return { id: j.id, title: String(j.title || "Job").replace(/\s*\(\$[\d,.]+\)\s*$/, ""), date: j.date || "", time: j.time || "", address: j.address || "",
     customer: c.name || "", phone: phone, notes: String(j.notes || "").split(/\n\s*\n\s*PAYOUT/i)[0].slice(0, 1500),
-    quoteLines: qLines, quoteTotal: q ? (+q.total || 0) : null, done: !!j.done, state: st,
+    quoteLines: qLines, quoteTotal: q ? (+q.total || 0) : null, done: !!j.done, state: st, send: custTexts(store, q, c),
     keep: q && Array.isArray(q.keep) ? q.keep.filter(k => k && k.name).slice(0, 20).map(k => ({ id: String(k.id || ""), name: String(k.name).slice(0, 80) })) : [] };   // "Keep: resale, don't dump" (names only; the $ stays Ray's)
 }
 function todayJobs(store, nowMs) {
@@ -485,4 +498,4 @@ function make(ctx) {
   return { handle: handle, serveShell: serveShell, gate: gate, serveDist: devices.serveDist, devices: devices };
 }
 
-module.exports = { make, crewRoster, isJunkOnly, junkOnlyAllowed, cleanGeo, GEO_ACTS, junkPricing, constFrom, nyDay, crewAccount, ownerIds, crewIds, jobState, sumLines, cleanLines, flagCheck, jobView, todayJobs, buildAction, buildHelp, jobPost, stripCrewLogWrites, CHECKLIST, FLAG_WINDOW_MS };
+module.exports = { make, custTexts, firstNameOf, reviewUrlOf, crewRoster, isJunkOnly, junkOnlyAllowed, cleanGeo, GEO_ACTS, junkPricing, constFrom, nyDay, crewAccount, ownerIds, crewIds, jobState, sumLines, cleanLines, flagCheck, jobView, todayJobs, buildAction, buildHelp, jobPost, stripCrewLogWrites, CHECKLIST, FLAG_WINDOW_MS };
