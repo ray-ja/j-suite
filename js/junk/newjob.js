@@ -13,7 +13,7 @@ function jkNjDay() { return new Intl.DateTimeFormat("en-CA", { timeZone: "Americ
 
 /* once per sign-in: may this login add jobs? Only in a browser with a user login (the tablet uses a device token). */
 function jkOwnerCheck() {
-  if (JK_OWNER !== null || !JK.tok || (typeof JKN !== "undefined" && JKN.on)) return;
+  if (JK_OWNER !== null || !JK.tok) return;   // a browser or Ray's phone in owner mode; never the tablet (no login there)
   JK_OWNER = false;
   jkFetch("GET", "/api/app/junk/today").then(function (j) {
     if (j && j.junk && j.junk.tiers) { JK_OWNER = { P: j.junk, crew: j.crew || [] }; if (JK.view === "list") jkRender(); }

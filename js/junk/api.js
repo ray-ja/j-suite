@@ -9,8 +9,8 @@ function jkTime(ms) { return ms ? new Date(ms).toLocaleTimeString([], { hour: "n
 
 function jkFetch(method, url, body) {
   var h = { "Content-Type": "application/json" };
-  if (JK.devTok) { h.Authorization = "Device " + JK.devTok; if (JK.person && JK.person.sess) h["X-Junk-Session"] = JK.person.sess; }   // inside the Android app (js/junk/native.js): the session from the person's PIN
-  else if (JK.tok) h.Authorization = "Bearer " + JK.tok;
+  if (JK.tok) h.Authorization = "Bearer " + JK.tok;   // a browser, or Ray's phone in owner mode (never set on a paired tablet)
+  else if (JK.devTok) { h.Authorization = "Device " + JK.devTok; if (JK.person && JK.person.sess) h["X-Junk-Session"] = JK.person.sess; }   // the truck tablet (js/junk/native.js): the session from the person's PIN
   return fetch(url, { method: method, headers: h, body: body ? JSON.stringify(body) : undefined, cache: "no-store" })
     .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.error || ("error " + r.status)); e.status = r.status; throw e; } return j; }); }, function () { throw new Error("No signal. Check the hotspot and try again."); });
 }
@@ -18,6 +18,14 @@ function jkLogin(user, pass) {
   return jkFetch("POST", "/login", { username: user, password: pass }).then(function (j) {
     if (!j.token) throw new Error("Sign-in failed");
     JK.tok = j.token; try { localStorage.setItem("junk_tok", j.token); } catch (e) {}
+    if (typeof JKN === "undefined" || !JKN.on) return;
+    // the app: owner/admin only (crew use the tablet's pair + PIN). The junk owner API refuses anyone else.
+    return jkFetch("GET", "/api/app/junk/today").then(function () {
+      JK.devTok = ""; JK.person = null; JK.ownerLogin = false; try { window.JunkNative.setDeviceToken(""); } catch (e) {}
+    }, function (e) {
+      JK.tok = ""; try { localStorage.removeItem("junk_tok"); } catch (x) {}
+      var err = new Error(e.status === 403 || e.status === 401 ? "This sign-in is for Ray and admins. Crew: use the truck tablet." : e.message); err.status = 0; throw err;
+    });
   });
 }
 function jkLogout() { JK.tok = ""; JK.data = null; if (typeof JK_OWNER !== "undefined") { JK_OWNER = null; JK_NJ = null; JK_SAVED = null; } JK.view = "list"; try { localStorage.removeItem("junk_tok"); } catch (e) {} jkRender(); }

@@ -2,7 +2,7 @@
 function jkGo(v, id) { JK.view = v; JK.jobId = id || null; JK.draft = null; JK.msg = ""; jkRender(); window.scrollTo(0, 0); }
 
 /* what the crew is told about location: in the Android app the truck is tracked while clocked in; in a browser only actions are stamped */
-function jkLocNote() { return typeof JKN !== "undefined" && JKN.on ? "The truck's location is tracked while anyone is clocked in." : "Location is saved with clock and job actions."; }
+function jkLocNote() { return typeof JKN !== "undefined" && JKN.on && !JK.tok ? "The truck's location is tracked while anyone is clocked in." : "Location is saved with clock and job actions."; }
 
 function jkLoginHTML() {
   return '<h1>Crew sign-in</h1><div class="card"><label for="jk_u">Username</label><input id="jk_u" autocomplete="username" autocapitalize="none">' +
@@ -16,7 +16,7 @@ function jkSignIn() {
 }
 
 function jkListHTML() {
-  var d = JK.data, h = '<h1>Today</h1><div class="muted">Signed in as ' + jkEsc(d.me.name) + ' · ' + (typeof JKN !== "undefined" && JKN.on ? '<a href="#" onclick="jknSwitch();return false">Not ' + jkEsc(d.me.name) + '? Switch</a>' : '<a href="#" onclick="jkLogout();return false">Sign out</a>') + ' · <a href="#" onclick="jkRefresh();return false">Refresh</a></div><div class="muted small">' + jkLocNote() + '</div>';
+  var d = JK.data, h = '<h1>Today</h1><div class="muted">Signed in as ' + jkEsc(d.me.name) + ' · ' + (typeof JKN !== "undefined" && JKN.on && !JK.tok ? '<a href="#" onclick="jknSwitch();return false">Not ' + jkEsc(d.me.name) + '? Switch</a>' : '<a href="#" onclick="jkLogout();return false">Sign out</a>') + ' · <a href="#" onclick="jkRefresh();return false">Refresh</a></div><div class="muted small">' + jkLocNote() + '</div>';
   h += typeof jkNewBtnHTML === "function" ? jkNewBtnHTML() + jkSavedHTML() : "";
   if (!d.jobs.length) h += '<div class="card" style="margin-top:12px">No jobs on the schedule today. Ray adds them in j-Suite.</div>';
   d.jobs.forEach(function (j) {
@@ -36,7 +36,7 @@ function jkClockPill() {
   b.onclick = function () {
     var out = !!JK.data.clock; if (!confirm(out ? "Clock out now?" : "Clock in now?")) return;
     jkAct({ act: out ? "clockout" : "clockin", jobId: JK.view === "job" ? JK.jobId : undefined }).then(function () {
-      if (typeof JKN !== "undefined" && JKN.on) { jknTracking(); if (out) return jknSwitch(); }   // after a clock-out the tablet asks who's working again
+      if (typeof JKN !== "undefined" && JKN.on && !JK.tok) { jknTracking(); if (out) return jknSwitch(); }   // after a clock-out the tablet asks who's working again
       jkRender();
     }, function (e) { JK.msg = e.message; jkRender(); });
   };
@@ -59,7 +59,8 @@ function jkHelpSend() {
 
 function jkRender() {
   var v = document.getElementById("view"), hb = document.getElementById("helpbtn");
-  if (typeof JKN !== "undefined" && JKN.on) {   // the Android app: pair once, then Who's working? (no passwords)
+  if (typeof JKN !== "undefined" && JKN.on && !JK.tok) {   // the truck tablet: pair once, then Who's working? (no passwords). Ray's phone signs in instead.
+    if (!JK.devTok && JK.ownerLogin) { hb.style.display = "none"; v.innerHTML = jkLoginHTML() + '<button class="btn ghost wide" style="margin-top:10px" onclick="JK.ownerLogin=false;JK.msg=\'\';jkRender()">← Pair a truck tablet instead</button>'; JK.data = null; jkClockPill(); return; }
     if (!JK.devTok) { hb.style.display = "none"; v.innerHTML = jknPairHTML(); JK.data = null; jkClockPill(); return; }
     if (!JK.person) { hb.style.display = "none"; v.innerHTML = jknPickHTML(); JK.data = null; jkClockPill(); return; }
   } else if (!JK.tok) { hb.style.display = "none"; v.innerHTML = jkLoginHTML(); jkClockPill(); return; }
@@ -72,8 +73,8 @@ function jkRender() {
 }
 function jkRefresh() {
   JK.msg = "";
-  return jkLoad().then(function () { if (typeof JKN !== "undefined" && JKN.on) jknTracking(); if (typeof jkOwnerCheck === "function") jkOwnerCheck(); if (JK.view !== "new") jkRender(); }, function (e) {
-    if (typeof JKN !== "undefined" && JKN.on && e.status === 403) { JK.msg = e.message; JKN_CREW = null; if (/pick/i.test(e.message)) return jknSwitch(); JK.devTok = ""; try { window.JunkNative.setDeviceToken(""); } catch (x) {} JK.msg = "This tablet isn't paired any more. Pair it again."; return jkRender(); }
+  return jkLoad().then(function () { if (typeof JKN !== "undefined" && JKN.on && !JK.tok) jknTracking(); if (typeof jkOwnerCheck === "function") jkOwnerCheck(); if (JK.view !== "new") jkRender(); }, function (e) {
+    if (typeof JKN !== "undefined" && JKN.on && !JK.tok && e.status === 403) { JK.msg = e.message; JKN_CREW = null; if (/pick/i.test(e.message)) return jknSwitch(); JK.devTok = ""; try { window.JunkNative.setDeviceToken(""); } catch (x) {} JK.msg = "This tablet isn't paired any more. Pair it again."; return jkRender(); }
     if (e.status === 401 || e.status === 403) { JK.tok = ""; try { localStorage.removeItem("junk_tok"); } catch (x) {} JK.msg = e.status === 403 ? "This account can't use the crew app. Ask Ray." : "Please sign in again."; }
     else JK.msg = e.message;
     jkRender();

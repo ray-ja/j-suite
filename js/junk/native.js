@@ -12,8 +12,12 @@ try { JKN.on = !!(window.JunkNative && typeof window.JunkNative.getDeviceToken =
 if (JKN.on) {
   try { JK.devTok = window.JunkNative.getDeviceToken() || ""; } catch (e) { JK.devTok = ""; }
   JK.person = null;   // never remembered across app launches: asked again every time
-  JK.tok = "";        // the password login is not used inside the app
+  if (JK.devTok) JK.tok = "";   // a paired TABLET never holds an owner login; Ray's phone (no device token) keeps his
 }
+/* Ray's phone runs the same app in OWNER mode: his own j-Suite login (owner/admin only), the owner screens, no person
+   picker and no truck tracking. A device never holds both: owner sign-in drops the device token, pairing drops the login. */
+function jknOwner() { return JKN.on && !!JK.tok; }
+function jknOwnerSignIn() { JK.ownerLogin = true; JK.msg = ""; jkRender(); }
 /* call an async bridge method; the app answers through window.jkNativeCb(id, json) */
 function jknCall(fn, args, timeoutMs) {
   return new Promise(function (ok) {
@@ -40,7 +44,7 @@ function jknLock() {
 }
 /* the foreground tracking service runs while the picked person is clocked in (it keeps its own copy of who) */
 function jknTracking() {
-  if (!JKN.on || !JK.data || !JK.person) return;
+  if (!JKN.on || jknOwner() || !JK.data || !JK.person) return;
   var on = JK.data.truck && JK.data.truck.on && JK.data.truck.on.length;   // the TRUCK is tracked while anyone is clocked in on this tablet
   try { window.JunkNative.setTracking(on ? "1" : "", JK.person.trk || "truck"); } catch (e) {}   // the GPS service carries the person's track token, not a bare id
 }
@@ -50,7 +54,8 @@ function jknPairHTML() {
   return '<h1>Set up this tablet</h1><div class="card"><div class="muted">Ray: in j-Suite open Team → Truck tablet → Pair truck tablet, and type the 6-digit code here. You only do this once.</div>' +
     '<label for="jk_code">Pairing code</label><input id="jk_code" inputmode="numeric" maxlength="6" autocomplete="off" style="font-size:28px;letter-spacing:6px">' +
     '<label for="jk_dn">Tablet name</label><input id="jk_dn" value="F-150 tablet">' +
-    '<button class="btn acc wide" style="margin-top:14px" onclick="jknPair()">Pair</button>' + (JK.msg ? '<p class="err">' + jkEsc(JK.msg) + '</p>' : "") + '</div>';
+    '<button class="btn acc wide" style="margin-top:14px" onclick="jknPair()">Pair</button>' + (JK.msg ? '<p class="err">' + jkEsc(JK.msg) + '</p>' : "") + '</div>' +
+    '<button class="btn ghost wide" style="margin-top:10px" onclick="jknOwnerSignIn()">Ray\'s phone? Sign in</button>';
 }
 function jknPair() {
   var code = (document.getElementById("jk_code").value || "").replace(/\D/g, ""), name = document.getElementById("jk_dn").value || "Truck tablet";
@@ -58,6 +63,7 @@ function jknPair() {
   JK.msg = "";
   jkFetch("POST", "/api/junk/pair", { code: code, name: name }).then(function (j) {
     JK.devTok = j.token; try { window.JunkNative.setDeviceToken(j.token); } catch (e) {}
+    JK.tok = ""; JK.ownerLogin = false; try { localStorage.removeItem("junk_tok"); } catch (e) {}
     jkRender();
   }, function (e) { JK.msg = e.message; jkRender(); });
 }
