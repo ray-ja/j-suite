@@ -34,9 +34,9 @@ function jkNewHTML() {
   if (f.cust) h += '<div class="row"><div class="grow"><div style="font-weight:700">' + jkEsc(f.cust.name) + '</div><div class="muted">' + jkEsc(f.cust.phone) + (f.address ? " · " + jkEsc(f.address) : "") + '</div></div><button class="btn ghost sm" onclick="jkNjUnpick()">Change</button></div>';
   else {
     h += '<label for="nj_n">Name</label><input id="nj_n" value="' + jkEsc(f.name) + '" oninput="jkNjSet(\'name\',this.value);jkNjFind(this.value)" autocomplete="off">' +
-      '<label for="nj_p">Phone</label><input id="nj_p" type="tel" value="' + jkEsc(f.phone) + '" oninput="jkNjSet(\'phone\',this.value);jkNjFind(this.value)" autocomplete="off">' +
+      '<label for="nj_p">Phone (optional: the card form asks for it)</label><input id="nj_p" type="tel" value="' + jkEsc(f.phone) + '" oninput="jkNjSet(\'phone\',this.value);jkNjFind(this.value)" autocomplete="off">' +
       '<div id="nj_found">' + jkNjFoundHTML() + '</div>' +
-      '<label for="nj_a">Address</label><input id="nj_a" value="' + jkEsc(f.address) + '" oninput="jkNjSet(\'address\',this.value);jkNjPrevSoon()" autocomplete="off">';
+      '<label for="nj_a">Address or area (e.g. Colington Harbour)</label><input id="nj_a" value="' + jkEsc(f.address) + '" oninput="jkNjSet(\'address\',this.value);jkNjPrevSoon()" autocomplete="off">';
   }
   h += '</div>';
   // how much
@@ -155,7 +155,6 @@ function jkNjPaint() { var el = document.getElementById("nj_prev"); if (el) el.i
 function jkNjSave() {
   var f = JK_NJ; if (!f || f.saving) return;
   if (!f.cust && !f.name.trim()) f.err = "Add the customer's name.";
-  else if (!f.cust && !f.phone.trim()) f.err = "Add a phone number.";
   else if (!f.address.trim() && !(f.cust && f.cust.propertyId)) f.err = "Add the address.";
   else if (!f.tier) f.err = "Pick how full the trailer is.";
   else if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date)) f.err = "Pick a day.";
