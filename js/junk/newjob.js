@@ -4,7 +4,8 @@
    This screen is only an interface (Ray, 2026-12-07: "j-Suite is the single source of truth"): the lines, the drive and the
    total all come from POST /api/app/obx/preview, and the saved quote is priced by the same server code. No math here. */
 var JK_NJ = null;          // the form being filled in
-var JK_OWNER = null;       // null = not checked yet · {P, crew} = owner · false = not an owner (no button)
+var JK_OWNER = null;
+var JK_SAVED = null;       // the last job saved: {who, total, url} → the invoice link to hand the customer       // null = not checked yet · {P, crew} = owner · false = not an owner (no button)
 
 function jkNjId(pre) { var s = ""; for (var i = 0; i < 16; i++) s += "abcdefghijklmnopqrstuvwxyz0123456789".charAt(Math.floor(Math.random() * 36)); return pre + s; }
 function jkNjOp() { try { if (crypto.randomUUID) return crypto.randomUUID(); } catch (e) {} return jkNjId("op_"); }
@@ -168,10 +169,29 @@ function jkNjSave() {
   var sel = { tier: f.tier, crew: f.crewN, xloads: f.xloads, adders: f.adders };
   // the ids and op tokens are made once per form, so "Try again" after a dropped signal replays instead of doubling
   jkFetch("POST", "/api/app/obx/quote", { id: f.qid, op: f.opQ, kind: "junk", sel: sel, customer: cu, keep: jkNjKeepList() })
-    .then(function (j) { return jkFetch("POST", "/api/app/obx/book", { quoteId: j.quote.id, jobId: f.jid, date: f.date, time: f.time || undefined, crew: f.crewIds, notes: f.notes.trim() || undefined, op: f.opB }); })
+    .then(function (j) { f.qv = j.quote; return jkFetch("POST", "/api/app/obx/book", { quoteId: j.quote.id, jobId: f.jid, date: f.date, time: f.time || undefined, crew: f.crewIds, notes: f.notes.trim() || undefined, op: f.opB }); })
     .then(function (j) {
       var who = (f.cust ? f.cust.name : f.name.trim()), q = j.quote || {};
+      JK_SAVED = { who: who, total: q.total, url: q.invoiceUrl || (f.qv && f.qv.invoiceUrl) || "" };
       JK_NJ = null; jkGo("list"); JK.msg = "Saved: " + who + ", " + jkMoney(q.total != null ? q.total : 0) + " on " + f.date + ".";
       return jkRefresh().then(function () { JK.msg = "Saved: " + who + ", " + jkMoney(q.total != null ? q.total : 0) + " on " + f.date + "."; jkRender(); });
     }, function (e) { f.saving = false; f.err = e.message + " Nothing was doubled: tap Save again."; jkRender(); });
+}
+
+/* after a save: the OBX Junk Co. invoice page (never a raw Stripe link) — the one link Ray texts the customer */
+function jkSavedHTML() {
+  var s = JK_SAVED; if (!s) return "";
+  var h = '<div class="card" style="margin-top:12px"><div style="font-weight:700">Invoice for ' + jkEsc(s.who) + (s.total != null ? " · " + jkMoney(s.total) : "") + '</div>';
+  if (!s.url) return h + '<div class="muted small">No invoice link came back. Open the quote in j-Suite.</div></div>';
+  return h + '<div class="muted small" style="word-break:break-all;margin:6px 0">' + jkEsc(s.url) + '</div><div class="row">' +
+    '<button class="btn acc grow" onclick="jkSavedShare()">Send link</button><button class="btn ghost grow" onclick="jkSavedCopy()">Copy</button><button class="btn ghost sm" onclick="JK_SAVED=null;jkRender()" aria-label="Close">✕</button></div></div>';
+}
+function jkSavedCopy() {
+  var u = JK_SAVED && JK_SAVED.url; if (!u) return;
+  (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(function () { JK.msg = "Sent: link copied."; jkRender(); }, function () { prompt("Copy the invoice link:", u); });
+}
+function jkSavedShare() {
+  var s = JK_SAVED; if (!s || !s.url) return;
+  if (navigator.share) navigator.share({ title: "OBX Junk Co. invoice", url: s.url }).catch(function () {});
+  else jkSavedCopy();
 }
