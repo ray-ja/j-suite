@@ -4091,6 +4091,9 @@ if (require.main === module) {
    Checks: an OPEN shift, a shift over 12 h (a missed clock-out), two shifts that overlap, and a month with no shifts.
    Pure parts (escapeInvoiceBuild) are node-tested; the sweep is idempotent per month (quote id q_jam_escape_<yyyymm>). */
 const ESCAPE_CUSTOMER_ID = "mt072nljqgcdu", ESCAPE_ORG = "jam", ESCAPE_RATE = 55, ESCAPE_MIN_HOURS = 1, ESCAPE_LONG_SHIFT_H = 12;
+/* Ray 2026-12-09: visits from Dec 9 2026 on bill at a 2-hour minimum (still $55/hr); earlier visits keep the 1-hour minimum */
+const ESCAPE_MIN2_FROM = new Date("2026-12-09T00:00:00-05:00").getTime();
+function escapeMinHours(clockIn) { return clockIn >= ESCAPE_MIN2_FROM ? 2 : ESCAPE_MIN_HOURS; }
 const ESCAPE_TZ = "America/New_York";
 function escapeLocal(ms) { return new Date(new Date(ms).toLocaleString("en-US", { timeZone: ESCAPE_TZ })); }
 function escapeFmtTime(ms) { return new Date(ms).toLocaleString("en-US", { timeZone: ESCAPE_TZ, hour: "numeric", minute: "2-digit" }).toLowerCase(); }
@@ -4110,8 +4113,9 @@ function escapeInvoiceBuild(timeclock, ym, nowMs) {
     if (h <= 0) { problems.push(day + ": clock-out is before clock-in."); return; }
     if (h > ESCAPE_LONG_SHIFT_H) problems.push(day + ": " + escapeDur(h) + " shift (" + escapeFmtTime(t.clockIn) + " to " + escapeFmtTime(t.clockOut) + "), looks like a missed clock-out.");
     const prev = sh[i - 1]; if (prev && prev.clockOut && t.clockIn < prev.clockOut) problems.push(day + ": overlaps the previous shift.");
-    const billed = Math.max(ESCAPE_MIN_HOURS, Math.round(h * 100) / 100);
-    const name = "Service call, " + day + " (" + (h < ESCAPE_MIN_HOURS ? escapeDur(h) + ", billed at the 1-hour minimum" : escapeDur(h)) + ")";
+    const minH = escapeMinHours(t.clockIn);
+    const billed = Math.max(minH, Math.round(h * 100) / 100);
+    const name = "Service call, " + day + " (" + (h < minH ? escapeDur(h) + ", billed at the " + minH + "-hour minimum" : escapeDur(h)) + ")";
     items.push({ serviceId: "", name: name, unit: "hr", price: ESCAPE_RATE, qty: billed, cost: 0, notes: [] });
   });
   const hours = Math.round(items.reduce((a, x) => a + x.qty, 0) * 100) / 100;
@@ -4127,7 +4131,7 @@ function escapeInvoiceRecord(built, nowMs, sendIt) {
     date: y + "-" + m + "-" + String(last).padStart(2, "0"), items: built.items, recurring: false, subtotal: built.total, discount: 0, manualDisc: 0, total: built.total, cost: 0, paymentLink: "",
     invoiced: !!sendIt, invoicedDate: sendIt ? escapeMonthOf(nowMs) + "-" + String(escapeLocal(nowMs).getDate()).padStart(2, "0") : "", invoiceToken: crypto.randomBytes(16).toString("hex"), paid: false, finalPrice: 0, adjNote: "", taxable: false,
     hours: built.hours, crewN: 1, haul: "pickup", num: 1, accepted: true, acceptedDate: y + "-" + m + "-01", jobId: "job_jam_escape_20260819",
-    notes: monthName + " " + y + " service hours for OB-Xscape Rooms. Standard rate $55/hr; every visit bills at a 1-hour minimum. Hours from the time clock." + (sendIt ? "" : " DRAFT, built with open questions; not sent."),
+    notes: monthName + " " + y + " service hours for OB-Xscape Rooms. Standard rate $55/hr; every visit bills at a " + (escapeMinHours(new Date(y + "-" + m + "-28T12:00:00-05:00").getTime()) === 2 ? "2-hour" : "1-hour") + " minimum. Hours from the time clock." + (sendIt ? "" : " DRAFT, built with open questions; not sent."),
     updatedAt: nowMs, editedBy: "__ceo__", editedAt: nowMs, autoBuilt: true, deleted: false };
 }
 function escapeInvoiceSweep(force) {

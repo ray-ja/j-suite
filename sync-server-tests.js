@@ -2606,6 +2606,11 @@ console.log("\n— OB-Xscape monthly invoice (escapeInvoiceBuild) —");
   ok("hours round to 2 dp, $55 flat at any hour", b.items[1].qty === 4.52 && b.items[2].qty === 2.23 && b.items[2].price === 55, b.items);
   ok("totals", b.hours === 7.75 && b.total === 426.25, [b.hours, b.total]);
   ok("a clean month has no problems", b.problems.length === 0, b.problems);
+  const dec = t.escapeInvoiceBuild([
+    { id: "d1", customerId: C, clockIn: new Date("2026-12-09T15:13:00-05:00").getTime(), clockOut: new Date("2026-12-09T16:00:00-05:00").getTime() },
+    { id: "d0", customerId: C, clockIn: new Date("2026-12-08T10:00:00-05:00").getTime(), clockOut: new Date("2026-12-08T10:30:00-05:00").getTime() },
+    { id: "d2", customerId: C, clockIn: new Date("2026-12-10T10:00:00-05:00").getTime(), clockOut: new Date("2026-12-10T13:00:00-05:00").getTime() }], "2026-12");
+  ok("from Dec 9 2026 a short visit bills at the 2-hour minimum (Ray 12/9); Dec 8 keeps 1 h; 3 h stays 3 h", dec.items[0].qty === 1 && dec.items[1].qty === 2 && /2-hour minimum/.test(dec.items[1].name) && dec.items[2].qty === 3 && dec.total === 330, dec.items);
   const bad = t.escapeInvoiceBuild(tc.concat([
     { id: "open", customerId: C, clockIn: sep(11, 14, 21) },                                        // still open
     { id: "long", customerId: C, clockIn: sep(25, 12, 35), clockOut: sep(26, 14, 13) },            // 25.6 h, missed clock-out
