@@ -22,3 +22,13 @@
 # 2026-12: permanent LED lighting removed from this site
 /led-lighting.html                             /services   301
 /led-lighting                                  /services   301
+
+# 2026-12-10: Starlink installs and all roof work dropped (Ray: no roof jobs)
+/starlink.html                                 /services   301
+/starlink                                      /services   301
+/starlink-corolla.html                         /services   301
+/starlink-corolla                              /services   301
+/starlink-for-obx-vacation-rentals.html        /services   301
+/starlink-for-obx-vacation-rentals             /services   301
+/starlink-install-standard-vs-roof-mount.html  /services   301
+/starlink-install-standard-vs-roof-mount       /services   301
